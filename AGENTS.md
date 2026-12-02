@@ -10,6 +10,13 @@ agents; useful verification and honest compatibility claims are essential.
   a protocol implementation, an async runtime or another web framework.
 - Keep the server usable with ordinary Tower and Axum applications as well as Warded routes. Warded
   stays usable without this server.
+- Guides cover this server and the projects that its templates start, and link to other projects'
+  documentation for hosting, databases and frameworks
+  ([#31](https://github.com/viell-dev/slop-warded-server/issues/31)). Certificates come from
+  existing tools such as Certbot ([#4](https://github.com/viell-dev/slop-warded-server/issues/4)).
+  A template for another framework or ecosystem waits for the owner's decision
+  ([#20](https://github.com/viell-dev/slop-warded-server/issues/20),
+  [#22](https://github.com/viell-dev/slop-warded-server/issues/22)).
 - A synthetic request with an HTTP version set is a router unit test, not transport evidence. Claims
   about HTTP/1.1, HTTP/2 or HTTP/3 need a real connection of that kind.
 - Defects found in Warded go to [its issues](https://github.com/viell-dev/slop-warded-router/issues),

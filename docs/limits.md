@@ -45,9 +45,9 @@ uses of CONNECT are not supported over HTTP/3, and 0-RTT requests are never acce
 
 ## Not supported yet
 
-- **Obtaining certificates.** Bring your own, for example from
-  [Certbot](./certificates.md#for-the-public)
-  ([#4](https://github.com/viell-dev/slop-warded-server/issues/4)).
+- **Obtaining certificates**, which is not planned. Bring your own, for example from
+  [Certbot](./certificates.md#for-the-public), and [reload](./certificates.md#renewing) them without
+  a restart ([#4](https://github.com/viell-dev/slop-warded-server/issues/4)).
 - **More than one certificate or HTTPS address** in one server.
 - **WebSockets over HTTP/2.** They work over HTTP/1.1.
 - **HEAD with compression** for files and for [some destinations](./middleware.md#the-response-to-head).
