@@ -210,12 +210,15 @@ the application and Warded see a well-formed head on every protocol.
   known length: it sends a false one in release builds and panics in debug builds, and it closes
   the connection when `Transfer-Encoding` comes too. So the length of the content is the framing,
   and the log warns when the application declared another. For content of unknown length, a valid
-  declared length stays, so that a streamed response can still declare its length, and
-  `DeclaredLength` fails content that does not have it. None of the protocols checks that for
-  itself: h2 and h3 send what comes, and Hyper's HTTP/1.1 cuts off what is longer, so a client
-  could take a part for the whole
-  ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). A 500 in place of a
-  response whose length is wrong would fail a request whose content is fine.
+  declared length stays, so that a streamed response can still declare its length.
+- **`DeclaredLength` fails content that does not have its declared length**, of known length too,
+  since a size hint is only the body's word. None of the protocols checks that for itself: h2 and
+  h3 send what comes, and Hyper's HTTP/1.1 cuts off what is longer, so a client could take a part
+  for the whole ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). Hyper's HTTP/1.1
+  also sends data that reaches the length as the last, and drops the body without asking for more,
+  so `DeclaredLength` holds that data until the body ends. It reads nothing after a length of 0,
+  so a stream that declares one goes in chunks over HTTP/1. A 500 in place of a response whose
+  length is wrong would fail a request whose content is fine.
 - **Except for an HTTP/1 `Transfer-Encoding`**, which is the application's choice of framing and
   takes precedence over a length (RFC 9112 section 6.3): only chunks carry trailers, and another
   transfer coding would be lost. Its `Content-Length` goes instead, which Axum's handlers add.
