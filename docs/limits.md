@@ -70,8 +70,8 @@ uses of CONNECT are not supported over HTTP/3, and 0-RTT requests are never acce
   chose `Transfer-Encoding` has neither field for HEAD, as GET has no length then.
 - **Streams to HTTP/1.0 clients without a length.** HTTP/1.0 has no chunks, so content without a
   `Content-Length` ends with the connection, and such a client cannot tell a stream that failed from
-  one that ended. Over HTTP/1.0, Hyper also drops an application's `Transfer-Encoding`, and frames
-  the content by its size hint. Declare the length where it is known.
+  one that ended. The server leaves out an application's `Transfer-Encoding` there and keeps the
+  declared length, which it checks. Declare the length where it is known.
 - **Trailers with content of known length** go over HTTP/1.1 only when the application sets
   `Transfer-Encoding: chunked`; otherwise the server sends the length, and HTTP/1.1 then has no place
   for trailers. HTTP/2 and HTTP/3 send them either way.
