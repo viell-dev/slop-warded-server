@@ -61,6 +61,15 @@ async fn raw(quic: &quinn::Connection, bytes: &[u8]) -> Result<Vec<u8>, BoxError
     .await
 }
 
+/// Whether the server reset the request stream as malformed, with `H3_MESSAGE_ERROR`.
+fn is_malformed(response: &Result<Vec<u8>, BoxError>) -> bool {
+    let malformed = h3::error::Code::H3_MESSAGE_ERROR.value();
+    response.as_ref().is_err_and(|error| {
+        matches!(error.downcast_ref(), Some(quinn::ReadToEndError::Read(quinn::ReadError::Reset(code)))
+            if code.into_inner() == malformed)
+    })
+}
+
 /// Whether a raw response begins with a HEADERS frame whose status field is this one.
 ///
 /// h3 encodes the statuses used here as an index into QPACK's static table, or with their name
@@ -252,14 +261,16 @@ async fn a_malformed_http3_head_does_not_reach_the_application() {
         field(":protocol", "connect-udp"),
     ] {
         let bytes = with_body(&more);
-        assert!(raw(&client.quic, &bytes).await.is_err(), "{more:02x?}");
+        let response = raw(&client.quic, &bytes).await;
+        assert!(is_malformed(&response), "{more:02x?}: {response:?}");
     }
     // A :path of only a query, and the control with a path.
-    for (path, served) in [("?q=1", false), ("?", false), ("/?q=1", true)] {
+    for path in ["?q=1", "?"] {
         let response = raw(&client.quic, &headers_frame("GET", path, &[])).await;
-        let ok = response.is_ok_and(|response| has_status(&response, StatusCode::OK));
-        assert_eq!(ok, served, "{path}");
+        assert!(is_malformed(&response), "{path}: {response:?}");
     }
+    let response = raw(&client.quic, &headers_frame("GET", "/?q=1", &[])).await;
+    assert!(has_status(&response.unwrap(), StatusCode::OK));
     // GET / over https, without :authority or Host, which h3 refuses itself, and with an
     // :authority that is not a host.
     let invalid = [&[0x50, 4][..], b"a[b]"].concat();
@@ -730,29 +741,41 @@ async fn a_client_that_does_not_close_is_disconnected() {
 #[tokio::test]
 async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
     let authority = Authority::new();
+    let declared = |length: &'static str, pieces: &'static [&'static str]| {
+        axum_get(move || async move { ([(header::CONTENT_LENGTH, length)], stream(pieces)) })
+    };
     let app = axum::Router::new()
-        .route(
-            "/short",
-            axum_get(|| async { ([(header::CONTENT_LENGTH, "5")], stream()) }),
-        )
-        .route(
-            "/long",
-            axum_get(|| async { ([(header::CONTENT_LENGTH, "2")], stream()) }),
-        )
-        .route(
-            "/right",
-            axum_get(|| async { ([(header::CONTENT_LENGTH, "3")], stream()) }),
-        );
-    fn stream() -> Body {
+        .route("/short", declared("5", &["abc"]))
+        .route("/long", declared("2", &["abc"]))
+        // Hyper's HTTP/1.1 takes data that reaches the length for the last, and a length of 0 for
+        // no content to read.
+        .route("/split", declared("3", &["abc", "d"]))
+        .route("/zero", declared("0", &["abc"]))
+        .route("/right", declared("3", &["ab", "c"]))
+        .route("/empty", declared("0", &[]));
+    fn stream(pieces: &'static [&'static str]) -> Body {
         let (mut sender, body) = channel();
-        tokio::spawn(async move { sender.send_data("abc".into()).await });
+        tokio::spawn(async move {
+            for piece in pieces {
+                if sender.send_data((*piece).into()).await.is_err() {
+                    break;
+                }
+            }
+        });
         body
     }
     let server = common::server(&authority).serve_http(([127, 0, 0, 1], 0).into());
     let running = Running::start(server, app);
-    let cases = [("/short", false), ("/long", false), ("/right", true)];
+    let cases = [
+        ("/short", None),
+        ("/long", None),
+        ("/split", None),
+        ("/zero", None),
+        ("/right", Some("abc")),
+        ("/empty", Some("")),
+    ];
     for version in VERSIONS {
-        for (path, complete) in cases {
+        for (path, expected) in cases {
             let mut client = Client::connect(version, running.https, &authority)
                 .await
                 .unwrap();
@@ -760,21 +783,16 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
                 Ok(response) => text(response).await.ok(),
                 Err(_) => None,
             };
-            let expected = complete.then(|| "abc".to_owned());
-            assert_eq!(received, expected, "{version:?} {path}");
+            assert_eq!(received.as_deref(), expected, "{version:?} {path}");
         }
     }
     // What HTTP/2 sends, which a client that checks lengths, as Hyper's does, cannot show: a
     // reset with INTERNAL_ERROR, and not the end of the stream.
-    for (path, complete) in cases {
+    for (path, expected) in cases {
         let block = common::http2_get(path);
         let exchange = common::raw_http2_exchange(running.http.unwrap(), &block).await;
-        let expected = if complete {
-            Ok((Some(200), b"abc".to_vec()))
-        } else {
-            Err(2)
-        };
-        assert_eq!(exchange, expected, "{path}");
+        let expected = expected.map(|content| (Some(200), content.as_bytes().to_vec()));
+        assert_eq!(exchange, expected.ok_or(2), "{path}");
     }
 }
 

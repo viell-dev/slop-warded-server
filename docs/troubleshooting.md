@@ -153,14 +153,16 @@ with the reason. Fix the client.
 Where the server knows the length of a response's content, it sends that length, whatever the
 application declared, unless the application chose `Transfer-Encoding` over HTTP/1.1, which then
 frames the response instead. Where it does not know it, as for a stream, it sends the declared
-length and fails the response if the content does not have it. The warning names the application's
-`declared` values. Leave the field out, and the server sets it where it can.
+length and fails the response if the content does not have it. Over HTTP/1.1, a stream that
+declares a length of 0 goes in chunks instead, so that the server can tell whether it has content.
+The warning names the application's `declared` values. Leave the field out, and the server sets it
+where it can.
 
 | Log                                                                        | Cause                                                                                                                                      |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `the application declared a Content-Length that its content does not have` | A handler or layer set a `Content-Length` other than its content's length, often after changing the content. The `length` was sent instead |
 | `the application declared an invalid Content-Length`                       | Different values, or one that is not a number, for content whose length is not known. None was sent                                        |
-| `the application's content does not have its declared Content-Length`      | Streamed content ended before the declared length, or went past it, as the `error` says. The client got a failed response, not a short one |
+| `the application's content does not have its declared Content-Length`      | The content ended before the declared length, or went past it, as the `error` says. The client got a failed response, not a short one     |
 
 ## Requests fail without a response
 

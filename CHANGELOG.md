@@ -7,11 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
 Fixes for requests and responses that differed between the protocols, found by the request-head
 suite that tests Effect Schema HTTP and Warded against each other.
 
-- **Streamed responses that do not have their declared `Content-Length` fail** on every protocol, as
+- **Responses that do not have their declared `Content-Length` fail** on every protocol, as
   responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset
   the stream. HTTP/2 sent the part as a complete response, and HTTP/1.1 cut off what was longer
-  ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). The log warns with `the application's content does not
-  have its declared Content-Length`.
+  ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). The log warns with `the
+  application's content does not have its declared Content-Length`. Over HTTP/1.1, a stream that
+  declares a length of 0 goes in chunks, since Hyper would send it without reading it.
 - **A `:path` of only a query**, such as `?q=1`, is refused over HTTP/2 and HTTP/3 with `the
   request target has no path`, as over HTTP/1.1. It reached the routes as `/`
   ([#39](https://github.com/viell-dev/slop-warded-server/issues/39)).
@@ -19,8 +20,8 @@ suite that tests Effect Schema HTTP and Warded against each other.
   offers no extended CONNECT, and h3 gave the routes a plain request
   ([#42](https://github.com/viell-dev/slop-warded-server/issues/42)).
 - **Repeated equal `Content-Length` fields of a request become one** over HTTP/2 and HTTP/3, as over
-  HTTP/1.1 ([#41](https://github.com/viell-dev/slop-warded-server/issues/41)). Fields with the same value, such as `5` and `05`, count as
-  equal in responses too, as Hyper and h2 compare them.
+  HTTP/1.1 ([#41](https://github.com/viell-dev/slop-warded-server/issues/41)). Fields with the same
+  value, such as `5` and `05`, count as equal in responses too, as Hyper and h2 compare them.
 - **An empty `Cookie` field is left out** when split cookies are joined, so the joined field does not
   end with `; ` ([#40](https://github.com/viell-dev/slop-warded-server/issues/40)).
 - [Limits](https://viell-dev.github.io/slop-warded-server/limits.html) names what the libraries hide
