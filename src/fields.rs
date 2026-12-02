@@ -4,7 +4,7 @@
 //! well-formed head whichever protocol carried it.
 
 use http::{
-    HeaderMap, HeaderValue, Version,
+    HeaderMap, HeaderValue, Uri, Version,
     header::{CONTENT_LENGTH, HOST},
     request::Parts,
     uri::{Authority, Scheme},
@@ -15,12 +15,18 @@ use std::net::Ipv6Addr;
 /// through, with the reason.
 ///
 /// The target of an HTTP/1 request in absolute form replaces its `Host` field, which the
-/// application then sees with the target's host (RFC 9112 section 3.2.2).
+/// application then sees with the target's host (RFC 9112 section 3.2.2). Repeated equal
+/// `Content-Length` fields become one, as Hyper's HTTP/1.1 parser makes them.
 pub(crate) fn check_request(head: &mut Parts) -> Result<(), &'static str> {
     if head.headers.values().any(has_outer_whitespace) {
         return Err("a field value begins or ends with whitespace");
     }
-    check_host(head)
+    if !is_http1(head.version) && !has_path(&head.uri) {
+        return Err("the request target has no path");
+    }
+    check_host(head)?;
+    one_length(&mut head.headers);
+    Ok(())
 }
 
 /// Whether a field value begins or ends with a space or a tab.
@@ -31,6 +37,31 @@ pub(crate) fn check_request(head: &mut Parts) -> Result<(), &'static str> {
 /// only there.
 fn has_outer_whitespace(value: &HeaderValue) -> bool {
     matches!(value.as_bytes(), [b' ' | b'\t', ..] | [.., b' ' | b'\t'])
+}
+
+/// Whether an HTTP/2 or HTTP/3 target has a path, where it has one at all, or is `*`.
+///
+/// `:path` begins with `/` (RFC 9113 section 8.3.1, RFC 9114 section 4.3.1), and Hyper's HTTP/1.1
+/// parser refuses an origin-form target without one. h2 and h3 take a `:path` of only a query,
+/// such as `?q=1`, which `http` gives the application as `/` with that query. An HTTP/1 target in
+/// absolute form may have an empty path before its query, so this is not for HTTP/1.
+///
+/// A `:path` of only a fragment, such as `#top`, is `/` by the time the server sees it: `http`
+/// drops the fragment, and keeps nothing to tell it from `/`.
+fn has_path(target: &Uri) -> bool {
+    target
+        .path_and_query()
+        .is_none_or(|target| target.as_str().starts_with(['/', '*']))
+}
+
+/// Make repeated equal `Content-Length` fields one (RFC 9110 section 8.6). Hyper does for HTTP/1.1,
+/// and h2 and h3 leave both. Different ones are refused elsewhere: by Hyper, by h2, and by the
+/// HTTP/3 bridge.
+fn one_length(headers: &mut HeaderMap) {
+    let repeated = headers.get_all(CONTENT_LENGTH).iter().nth(1).is_some();
+    if repeated && let Ok(Some(length)) = declared_length(headers) {
+        headers.insert(CONTENT_LENGTH, length.into());
+    }
 }
 
 /// Check that the request names one valid host.
@@ -157,22 +188,30 @@ fn port<'a>(authority: &'a Authority, default: Option<&'a str>) -> Option<&'a st
 }
 
 /// The one length that the `Content-Length` fields of a head agree on.
+///
+/// Fields agree when they have the same decimal value, such as `5` and `05`, as Hyper and h2 compare
+/// them.
 pub(crate) fn declared_length(headers: &HeaderMap) -> Result<Option<u64>, &'static str> {
-    let mut lengths = headers.get_all(CONTENT_LENGTH).iter();
-    let Some(length) = lengths.next() else {
+    let mut lengths = headers.get_all(CONTENT_LENGTH).iter().map(length);
+    let Some(first) = lengths.next().transpose()? else {
         return Ok(None);
     };
-    if lengths.any(|other| other != length) {
-        return Err("the head has different Content-Length fields");
+    for other in lengths {
+        if other? != first {
+            return Err("the head has different Content-Length fields");
+        }
     }
-    let digits = length.to_str().unwrap_or_default();
-    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err("the head has an invalid Content-Length");
+    Ok(Some(first))
+}
+
+/// The length in one `Content-Length` field.
+fn length(field: &HeaderValue) -> Result<u64, &'static str> {
+    let invalid = "the head has an invalid Content-Length";
+    let digits = field.to_str().unwrap_or_default();
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(invalid);
     }
-    let length = digits.parse();
-    length
-        .map(Some)
-        .map_err(|_| "the head has an invalid Content-Length")
+    digits.parse().map_err(|_| invalid)
 }
 
 #[cfg(test)]
@@ -197,6 +236,99 @@ mod tests {
         for value in ["a", "a b", "a\tb", "", "\"a \""] {
             let mut head = head(Version::HTTP_2, "https://localhost/", &[("x-a", value)]);
             assert_eq!(check_request(&mut head), Ok(()), "{value:?}");
+        }
+    }
+
+    /// An HTTP/2 or HTTP/3 head with this `:path`, which the `http` crate builds as h2 and h3 do.
+    fn with_path(version: Version, path: &'static str) -> Parts {
+        let uri = Uri::builder()
+            .scheme("https")
+            .authority("localhost")
+            .path_and_query(path)
+            .build()
+            .unwrap();
+        let mut head = head(version, "/", &[]);
+        head.uri = uri;
+        head
+    }
+
+    #[test]
+    fn http2_and_http3_targets_have_a_path() {
+        const NO_PATH: &str = "the request target has no path";
+        for version in [Version::HTTP_2, Version::HTTP_3] {
+            for path in ["/", "/a?q=1", "/?", "*"] {
+                let mut head = with_path(version, path);
+                assert_eq!(check_request(&mut head), Ok(()), "{version:?} {path}");
+            }
+            for path in ["?q=1", "?"] {
+                let mut head = with_path(version, path);
+                let checked = check_request(&mut head);
+                assert_eq!(checked, Err(NO_PATH), "{version:?} {path}");
+            }
+            // `http` drops a fragment, and keeps nothing to tell `#top` from `/`.
+            let mut head = with_path(version, "#top");
+            assert_eq!(check_request(&mut head), Ok(()), "{version:?} #top");
+            assert_eq!(head.uri.path(), "/");
+        }
+        // An absolute-form target may have an empty path before its query.
+        let mut head = head(
+            Version::HTTP_11,
+            "http://localhost?q=1",
+            &[("host", "localhost")],
+        );
+        assert_eq!(check_request(&mut head), Ok(()));
+    }
+
+    #[test]
+    fn repeated_equal_lengths_become_one() {
+        for version in [Version::HTTP_11, Version::HTTP_2, Version::HTTP_3] {
+            for (fields, lengths) in [
+                (&[("content-length", "5")][..], &["5"][..]),
+                (&[("content-length", "5"), ("content-length", "5")], &["5"]),
+                (&[("content-length", "5"), ("content-length", "05")], &["5"]),
+                // Refused elsewhere, by Hyper, h2 or the HTTP/3 bridge.
+                (
+                    &[("content-length", "5"), ("content-length", "6")],
+                    &["5", "6"],
+                ),
+            ] {
+                let mut fields = fields.to_vec();
+                fields.push(("host", "localhost"));
+                let mut head = head(version, "https://localhost/", &fields);
+                check_request(&mut head).unwrap();
+                let found: Vec<_> = head.headers.get_all(CONTENT_LENGTH).iter().collect();
+                assert_eq!(found, lengths, "{version:?} {fields:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn lengths_agree_by_their_value() {
+        let headers = |values: &[&'static str]| {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append(CONTENT_LENGTH, HeaderValue::from_static(value));
+            }
+            headers
+        };
+        for (values, length) in [
+            (&[][..], None),
+            (&["0"], Some(0)),
+            (&["12", "12"], Some(12)),
+            (&["12", "012"], Some(12)),
+        ] {
+            assert_eq!(declared_length(&headers(values)), Ok(length), "{values:?}");
+        }
+        for values in [
+            &[""][..],
+            &["+1"],
+            &["1, 1"],
+            &["1 "],
+            &["99999999999999999999"],
+            &["1", "2"],
+            &["1", "x"],
+        ] {
+            assert!(declared_length(&headers(values)).is_err(), "{values:?}");
         }
     }
 

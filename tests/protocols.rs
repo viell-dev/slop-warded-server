@@ -509,14 +509,80 @@ async fn split_cookies_arrive_as_one_field() {
         let mut client = Client::connect(version, running.https, &authority)
             .await
             .unwrap();
-        let mut request = get("/");
-        for cookie in ["a=1", "b=2"] {
-            let value = HeaderValue::from_static(cookie);
-            request.headers_mut().append(header::COOKIE, value);
+        // An empty field holds no cookie, and is left out.
+        for cookies in [&["a=1", "b=2"][..], &["a=1", "", "b=2"], &["a=1", ""]] {
+            let mut request = get("/");
+            for cookie in cookies {
+                let value = HeaderValue::from_static(cookie);
+                request.headers_mut().append(header::COOKIE, value);
+            }
+            let response = client.send(request).await.unwrap();
+            let expected = cookies.iter().filter(|cookie| !cookie.is_empty());
+            let expected = expected.copied().collect::<Vec<_>>().join("; ");
+            let case = format!("{version:?} {cookies:?}");
+            assert_eq!(text(response).await.unwrap(), expected, "{case}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn repeated_equal_lengths_arrive_as_one() {
+    let authority = Authority::new();
+    let app = axum::Router::new().fallback(|headers: HeaderMap, body: String| async move {
+        let lengths = headers.get_all(header::CONTENT_LENGTH).iter();
+        let lengths: Vec<_> = lengths.map(|value| value.to_str().unwrap()).collect();
+        format!("{} {body}", lengths.join(" | "))
+    });
+    let running = Running::start(common::server(&authority), app);
+    for version in [Version::HTTP_2, Version::HTTP_3] {
+        let mut client = Client::connect(version, running.https, &authority)
+            .await
+            .unwrap();
+        let mut request = request("POST", "/", Body::from("hello"));
+        for _ in 0..2 {
+            let value = HeaderValue::from_static("5");
+            request.headers_mut().append(header::CONTENT_LENGTH, value);
         }
         let response = client.send(request).await.unwrap();
-        assert_eq!(text(response).await.unwrap(), "a=1; b=2", "{version:?}");
+        assert_eq!(text(response).await.unwrap(), "5 hello", "{version:?}");
     }
+}
+
+#[tokio::test]
+async fn a_target_without_a_path_is_malformed() {
+    let authority = Authority::new();
+    let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+        format!("{} {:?}", uri.path(), uri.query())
+    });
+    let running = Running::start(common::server(&authority), app);
+    for version in [Version::HTTP_2, Version::HTTP_3] {
+        let mut client = Client::connect(version, running.https, &authority)
+            .await
+            .unwrap();
+        for (path, served) in [
+            ("?q=1", None),
+            ("?", None),
+            ("/?q=1", Some("/ Some(\"q=1\")")),
+        ] {
+            let expected = match (served, version) {
+                (Some(served), _) => served,
+                (None, Version::HTTP_2) => NO_PATH,
+                (None, _) => "H3_MESSAGE_ERROR",
+            };
+            let actual = outcome(client.send(get(path)).await).await;
+            assert_eq!(actual, expected, "{version:?} {path}");
+        }
+    }
+    // What a client sends on the wire.
+    let server = common::server(&authority).serve_http(([127, 0, 0, 1], 0).into());
+    let running = Running::start(server, axum::Router::new().fallback(|| async { "routed" }));
+    let block = common::http2_get("?q=1");
+    let (status, content) = common::raw_http2(running.http.unwrap(), &block).await;
+    assert_eq!(status, Some(400));
+    assert_eq!(
+        refusal(std::str::from_utf8(&content).unwrap()),
+        Some(NO_PATH)
+    );
 }
 
 #[tokio::test]
@@ -777,6 +843,7 @@ const MISSING: &str = "the HTTP/1.1 request has no Host field";
 const INVALID: &str = "the Host field is not a valid host";
 const TARGET: &str = "the request target names an invalid host";
 const OTHER: &str = "the Host field names another host than :authority";
+const NO_PATH: &str = "the request target has no path";
 
 /// The reason in the server's response to a malformed request.
 fn refusal(content: &str) -> Option<&str> {

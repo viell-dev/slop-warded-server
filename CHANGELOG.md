@@ -2,6 +2,34 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Any prerelease may break compatibility.
 
+## Unreleased
+
+Fixes for requests and responses that differed between the protocols, found by the request-head
+suite that tests Effect Schema HTTP and Warded against each other.
+
+- **Streamed responses that do not have their declared `Content-Length` fail** on every protocol, as
+  responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset
+  the stream. HTTP/2 sent the part as a complete response, and HTTP/1.1 cut off what was longer
+  ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). The log warns with `the application's content does not
+  have its declared Content-Length`.
+- **A `:path` of only a query**, such as `?q=1`, is refused over HTTP/2 and HTTP/3 with `the
+  request target has no path`, as over HTTP/1.1. It reached the routes as `/`
+  ([#39](https://github.com/viell-dev/slop-warded-server/issues/39)).
+- **A `:protocol` field over HTTP/3** is refused with `H3_MESSAGE_ERROR`, as over HTTP/2. The server
+  offers no extended CONNECT, and h3 gave the routes a plain request
+  ([#42](https://github.com/viell-dev/slop-warded-server/issues/42)).
+- **Repeated equal `Content-Length` fields of a request become one** over HTTP/2 and HTTP/3, as over
+  HTTP/1.1 ([#41](https://github.com/viell-dev/slop-warded-server/issues/41)). Fields with the same value, such as `5` and `05`, count as
+  equal in responses too, as Hyper and h2 compare them.
+- **An empty `Cookie` field is left out** when split cookies are joined, so the joined field does not
+  end with `; ` ([#40](https://github.com/viell-dev/slop-warded-server/issues/40)).
+- [Limits](https://viell-dev.github.io/slop-warded-server/limits.html) names what the libraries hide
+  from the server: an h3 `:status` field in a request, and a `:path` of only a fragment. It says that
+  HTTP/2 refuses a head of exactly `head_bytes`, and when h2 ends a connection for a far larger one
+  ([#43](https://github.com/viell-dev/slop-warded-server/issues/43)).
+- `limits.md` says that obtaining certificates is not planned
+  ([#4](https://github.com/viell-dev/slop-warded-server/issues/4)).
+
 ## 0.1.0-alpha.3 - 2026-11-26
 
 New projects start in a browser and come with a guide for beginners, and requests that HTTP calls

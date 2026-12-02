@@ -11,10 +11,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::future::Either;
+use http_body::{Frame, SizeHint};
 use std::{
     convert::Infallible,
     future::{Ready, ready},
     net::SocketAddr,
+    pin::Pin,
     task::{Context, Poll},
 };
 use tower::{Service, util::MapResponse};
@@ -140,6 +142,11 @@ fn finish<const HTTP1: bool>(mut response: Response) -> Response {
         _ => {
             let length = response.body().size_hint().exact();
             frame::<HTTP1>(response.headers_mut(), length);
+            if length.is_none()
+                && let Ok(Some(declared)) = fields::declared_length(response.headers())
+            {
+                response = response.map(|body| Body::new(DeclaredLength::new(body, declared)));
+            }
         }
     }
     response
@@ -224,7 +231,7 @@ fn declare_length(headers: &mut HeaderMap, length: u64) {
 }
 
 /// Keep the length that the application declared for content of unknown length, as one field, if
-/// it is valid. The protocols check the content against it as it goes out.
+/// it is valid. `DeclaredLength` checks the content against it as it goes out.
 fn keep_declared_length(headers: &mut HeaderMap) {
     match fields::declared_length(headers) {
         Ok(None) => {}
@@ -242,6 +249,89 @@ fn keep_declared_length(headers: &mut HeaderMap) {
     }
 }
 
+/// Content of unknown length that has to have the length that its response declares.
+///
+/// Otherwise a client can take part of the content for the whole: h2 and h3 send what comes after
+/// any length, and Hyper's HTTP/1.1 cuts off what is longer than it. Failing the body ends the
+/// response as a failure on every protocol: Hyper closes an HTTP/1.1 connection and resets an
+/// HTTP/2 stream, and the HTTP/3 bridge resets its stream.
+struct DeclaredLength {
+    body: Body,
+    declared: u64,
+    /// What the declared length leaves to come.
+    remaining: u64,
+}
+
+impl DeclaredLength {
+    fn new(body: Body, declared: u64) -> Self {
+        Self {
+            body,
+            declared,
+            remaining: declared,
+        }
+    }
+
+    /// Count a frame against the length.
+    fn count(&mut self, frame: Frame<Bytes>) -> Result<Frame<Bytes>, &'static str> {
+        match frame.data_ref() {
+            Some(data) => {
+                let longer = "the content is longer than its Content-Length";
+                self.remaining = self
+                    .remaining
+                    .checked_sub(data.len() as u64)
+                    .ok_or(longer)?;
+                Ok(frame)
+            }
+            // Trailers end the content.
+            None => self.end().map(|()| frame),
+        }
+    }
+
+    fn end(&self) -> Result<(), &'static str> {
+        if self.remaining == 0 {
+            Ok(())
+        } else {
+            Err("the content is shorter than its Content-Length")
+        }
+    }
+}
+
+impl HttpBody for DeclaredLength {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let counted = match std::task::ready!(Pin::new(&mut self.body).poll_frame(cx)) {
+            Some(Ok(frame)) => self.count(frame),
+            None => match self.end() {
+                Ok(()) => return Poll::Ready(None),
+                Err(error) => Err(error),
+            },
+            Some(Err(error)) => return Poll::Ready(Some(Err(error))),
+        };
+        Poll::Ready(Some(counted.map_err(|error| {
+            tracing::warn!(
+                declared = self.declared,
+                error,
+                "the application's content does not have its declared Content-Length"
+            );
+            axum::Error::new(error)
+        })))
+    }
+
+    /// Not before the length is reached, so that the protocol asks for the end and fails it.
+    fn is_end_stream(&self) -> bool {
+        self.remaining == 0 && self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
 /// An IPv4-mapped address in its IPv4 form, so that an IPv4 client of a dual-stack listener has an
 /// IPv4 address.
 pub(crate) fn canonical(address: SocketAddr) -> SocketAddr {
@@ -253,18 +343,22 @@ pub(crate) fn canonical(address: SocketAddr) -> SocketAddr {
 /// HTTP/2 and HTTP/3 clients may split the field to compress it better. RFC 9113 section 8.2.3
 /// and RFC 9114 section 4.2.1 require joining it before an application sees it; Hyper and h3
 /// leave that to the server.
+///
+/// An empty field holds no cookie (RFC 6265 section 4.2.1), and is left out, so that the value does
+/// not end with `; `, which no field value may (RFC 9110 section 5.5).
 fn join_cookies(headers: &mut HeaderMap) {
     let mut fields = headers.get_all(COOKIE).iter();
-    let (Some(first), Some(_)) = (fields.next(), fields.next()) else {
+    let (Some(_), Some(_)) = (fields.next(), fields.next()) else {
         return;
     };
-    let mut joined = first.as_bytes().to_vec();
-    for field in headers.get_all(COOKIE).iter().skip(1) {
-        joined.extend_from_slice(b"; ");
-        joined.extend_from_slice(field.as_bytes());
-    }
-    let joined =
-        HeaderValue::from_bytes(&joined).expect("joined valid field values are a valid value");
+    let crumbs: Vec<_> = headers
+        .get_all(COOKIE)
+        .iter()
+        .map(HeaderValue::as_bytes)
+        .filter(|crumb| !crumb.is_empty())
+        .collect();
+    let joined = HeaderValue::from_bytes(&crumbs.join(&b"; "[..]))
+        .expect("joined valid field values are a valid value");
     headers.insert(COOKIE, joined);
 }
 
@@ -281,6 +375,57 @@ mod tests {
         join_cookies(&mut headers);
         let cookies: Vec<_> = headers.get_all(COOKIE).iter().collect();
         assert_eq!(cookies, ["a=1; b=2; c=3; d=4"]);
+    }
+
+    #[test]
+    fn empty_cookie_fields_are_left_out() {
+        for (fields, joined) in [
+            (&["a=1", ""][..], Some("a=1")),
+            (&["", "a=1", "", "b=2"], Some("a=1; b=2")),
+            (&["", ""], Some("")),
+            // One field is not joined.
+            (&[""], Some("")),
+            (&[], None),
+        ] {
+            let mut headers = HeaderMap::new();
+            for cookie in fields {
+                headers.append(COOKIE, HeaderValue::from_static(cookie));
+            }
+            join_cookies(&mut headers);
+            let cookies: Vec<_> = headers.get_all(COOKIE).iter().collect();
+            assert_eq!(cookies, Vec::from_iter(joined), "{fields:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn content_fails_unless_it_has_its_declared_length() {
+        use http_body_util::BodyExt;
+
+        let stream = |pieces: &[&'static str]| {
+            let pieces: Vec<Result<_, Infallible>> =
+                pieces.iter().map(|piece| Ok(Bytes::from(*piece))).collect();
+            Body::from_stream(futures_util::stream::iter(pieces))
+        };
+        for (pieces, declared, complete) in [
+            (&["ab", "c"][..], 3, true),
+            (&[], 0, true),
+            (&["ab"], 3, false),
+            (&[], 3, false),
+            (&["ab", "cd"], 3, false),
+            (&["abcd"], 3, false),
+        ] {
+            let mut response = Response::new(stream(pieces));
+            response
+                .headers_mut()
+                .insert(CONTENT_LENGTH, declared.into());
+            let body = finish::<false>(response).into_body();
+            let collected = body.collect().await.map(|body| body.to_bytes());
+            assert_eq!(collected.is_ok(), complete, "{pieces:?} {declared}");
+        }
+        // The protocols ask for the end of content that is short, and get the failure.
+        let mut response = Response::new(stream(&[]));
+        response.headers_mut().insert(CONTENT_LENGTH, 3.into());
+        assert!(!finish::<false>(response).body().is_end_stream());
     }
 
     #[test]

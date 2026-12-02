@@ -8,7 +8,6 @@ use super::{
     BoxError,
     transport::{Receiver, Sender},
 };
-use crate::fields::declared_length;
 use axum::{body::HttpBody, response::Response};
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use h3::{error::Code, server::RequestStream};
@@ -147,22 +146,16 @@ impl Responder {
         self.finished = true;
     }
 
-    /// Send a response, whose content has the length that it declares unless it is to `HEAD`.
-    pub(super) async fn send(mut self, response: Response, to_head: bool) -> Result<(), BoxError> {
+    /// Send a response. `context::finish` has made its content fail unless it has the length that
+    /// it declares.
+    pub(super) async fn send(mut self, response: Response) -> Result<(), BoxError> {
         let (parts, body) = response.into_parts();
-        let declared = declared_length(&parts.headers)?;
-        let mut remaining = declared.filter(|_| !to_head);
         let head = http::Response::from_parts(parts, ());
         self.stream.send_response(head).await?;
         let mut body = std::pin::pin!(body);
         while let Some(frame) = std::future::poll_fn(|cx| body.as_mut().poll_frame(cx)).await {
             match frame?.into_data() {
                 Ok(data) => {
-                    if let Some(remaining) = &mut remaining {
-                        *remaining = remaining
-                            .checked_sub(data.len() as u64)
-                            .ok_or("the response is longer than its Content-Length")?;
-                    }
                     // Some clients read an empty DATA frame as the end.
                     if !data.is_empty() {
                         self.stream.send_data(data).await?;
@@ -174,9 +167,6 @@ impl Responder {
                     }
                 }
             }
-        }
-        if remaining.is_some_and(|remaining| remaining > 0) {
-            return Err("the response is shorter than its Content-Length".into());
         }
         self.stream.finish().await?;
         self.finished = true;

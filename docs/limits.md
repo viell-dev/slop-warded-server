@@ -12,8 +12,9 @@ release, 0.0.8, has these open defects:
 - **Cancelled requests.** A handler is not cancelled when the client gives up on one request, only
   when the whole connection ends ([h3#352](https://github.com/hyperium/h3/issues/352)).
 - **Malformed heads.** h3 accepts pseudo-header fields that are repeated or come after other fields,
-  and uses the last of each. The server refuses fields about the connection, unclear lengths,
-  whitespace around values and hosts that disagree, but cannot see these.
+  and uses the last of each, and drops a `:status` field from a request. The server refuses fields
+  about the connection, unclear lengths, whitespace around values, hosts that disagree, a
+  `:protocol` field and a `:path` without a path, but cannot see these.
 
 The server works around others, most of which let a client fill its memory. It gives h3 one frame at
 a time, and refuses one that declares too much
@@ -54,6 +55,10 @@ uses of CONNECT are not supported over HTTP/3, and 0-RTT requests are never acce
   The head of the response is that of the uncompressed one.
 - **Percent-encoded hosts**, such as `Host: ex%41mple.com`, get a 400, although RFC 3986 allows
   them. The `http` crate refuses them, in targets as in `Host`.
+- **A `:path` of only a fragment**, such as `#top`, reaches the application as `/` over HTTP/2 and
+  HTTP/3, although it is malformed. The `http` crate drops the fragment and keeps nothing to tell
+  it from `/`. One of only a query, such as `?q=1`, is refused
+  ([#39](https://github.com/viell-dev/slop-warded-server/issues/39)).
 - **Checks of trailers.** The trailers of an HTTP/2 or HTTP/3 request arrive as the client sent
   them: a field value can begin or end with a space or a tab, which HTTP/1.1 removes and the server
   refuses in heads, and they can hold a `Host` field.
@@ -79,6 +84,11 @@ uses of CONNECT are not supported over HTTP/3, and 0-RTT requests are never acce
 
 `Limits::head_timeout` covers every request head on HTTP/1.1 and HTTP/3, but only the first one of a
 connection on HTTP/2.
+
+Over HTTP/2, a head of exactly `head_bytes` gets the 431 too: h2 refuses a head of the size that it
+announces. One that decodes to more than four times `head_bytes`, or that comes in more
+CONTINUATION frames than such a head needs, ends the whole connection, as h2's defence against
+floods, rather than getting a 431 for its request.
 
 A WebSocket fails at the end of a shutdown when its handler next uses it. The handler owns it, so
 the connection stays open until the handler drops it, or the program ends.

@@ -195,6 +195,11 @@ the application and Warded see a well-formed head on every protocol.
   requires one (RFC 9114 section 4.3.1), which h3 checks too.
 - **Before the development address's own checks**, which answer a 403 for a well-formed request for
   another host, or with none over HTTP/1.0 or HTTP/2.
+- **Requests look as Hyper's HTTP/1.1 makes them**, where h2 and h3 leave more: repeated equal
+  `Content-Length` fields become one, and empty `Cookie` fields are left out of the joined one. A
+  `:path` of only a query, which `http` reads as `/`, is refused, as Hyper refuses such a target.
+  What the libraries drop before the server sees it, such as a fragment or an h3 `:status` field,
+  cannot be checked; the [limits](../docs/limits.md) list it.
 
 ## Choices that are easy to undo by accident
 
@@ -205,9 +210,12 @@ the application and Warded see a well-formed head on every protocol.
   known length: it sends a false one in release builds and panics in debug builds, and it closes
   the connection when `Transfer-Encoding` comes too. So the length of the content is the framing,
   and the log warns when the application declared another. For content of unknown length, a valid
-  declared length stays, and each protocol fails a response that does not match it, so that a
-  streamed response can still declare its length. A 500 in place of a response whose length is
-  wrong would fail a request whose content is fine.
+  declared length stays, so that a streamed response can still declare its length, and
+  `DeclaredLength` fails content that does not have it. None of the protocols checks that for
+  itself: h2 and h3 send what comes, and Hyper's HTTP/1.1 cuts off what is longer, so a client
+  could take a part for the whole
+  ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). A 500 in place of a
+  response whose length is wrong would fail a request whose content is fine.
 - **Except for an HTTP/1 `Transfer-Encoding`**, which is the application's choice of framing and
   takes precedence over a length (RFC 9112 section 6.3): only chunks carry trailers, and another
   transfer coding would be lost. Its `Content-Length` goes instead, which Axum's handlers add.

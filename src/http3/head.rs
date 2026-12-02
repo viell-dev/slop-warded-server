@@ -1,9 +1,11 @@
 //! What Hyper does to the heads of HTTP/2 messages and h3 leaves to the server.
 
 use axum::response::Response;
+use h3::ext::Protocol;
 use http::{
-    HeaderMap, HeaderName, HeaderValue,
+    HeaderName, HeaderValue,
     header::{CONNECTION, DATE, TE, TRANSFER_ENCODING, UPGRADE},
+    request::Parts,
 };
 use std::time::SystemTime;
 
@@ -17,11 +19,20 @@ const CONNECTION_FIELDS: [HeaderName; 5] = [
     HeaderName::from_static("proxy-connection"),
 ];
 
-/// The length that a request declares for its body.
+/// Check what h3 leaves to the server of a request head, and return the length that it declares for
+/// its body.
 ///
 /// Fails when the head is malformed. An application could otherwise forward it as an HTTP/1.1
-/// message that means something else.
-pub(super) fn content_length(headers: &HeaderMap) -> Result<Option<u64>, &'static str> {
+/// message that means something else, or take it for a request that it is not.
+pub(super) fn check(head: &Parts) -> Result<Option<u64>, &'static str> {
+    // h3 gives a `:protocol` field that it knows as an extension, whatever the method. It belongs to
+    // extended CONNECT (RFC 9220), which a client may use only after
+    // `SETTINGS_ENABLE_CONNECT_PROTOCOL`, which the server does not send. Without it, the field is
+    // an undefined pseudo-header field, which makes the request malformed (RFC 9114 section 4.3).
+    if head.extensions.get::<Protocol>().is_some() {
+        return Err("the request head has a :protocol field");
+    }
+    let headers = &head.headers;
     if CONNECTION_FIELDS
         .iter()
         .any(|name| headers.contains_key(name))
@@ -54,12 +65,12 @@ pub(super) fn prepare(mut response: Response) -> Response {
 mod tests {
     use super::*;
 
-    fn headers(fields: &[(&'static str, &'static str)]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
+    fn head(fields: &[(&'static str, &'static str)]) -> Parts {
+        let mut request = http::Request::builder();
         for (name, value) in fields {
-            headers.append(*name, HeaderValue::from_static(value));
+            request = request.header(*name, HeaderValue::from_static(value));
         }
-        headers
+        request.body(()).unwrap().into_parts().0
     }
 
     #[test]
@@ -74,7 +85,7 @@ mod tests {
                 Some(12),
             ),
         ] {
-            assert_eq!(content_length(&headers(fields)), Ok(expected), "{fields:?}");
+            assert_eq!(check(&head(fields)), Ok(expected), "{fields:?}");
         }
     }
 
@@ -94,7 +105,12 @@ mod tests {
             &[("content-length", "99999999999999999999")],
             &[("content-length", "1"), ("content-length", "2")],
         ] {
-            assert!(content_length(&headers(fields)).is_err(), "{fields:?}");
+            assert!(check(&head(fields)).is_err(), "{fields:?}");
+        }
+        for protocol in [Protocol::WEB_TRANSPORT, Protocol::CONNECT_UDP] {
+            let mut head = head(&[]);
+            head.extensions.insert(protocol);
+            assert!(check(&head).is_err(), "{protocol:?}");
         }
     }
 }

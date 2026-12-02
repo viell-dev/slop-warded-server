@@ -363,8 +363,7 @@ async fn respond(
     let (send, mut receive) = stream.split();
     let responder = Responder::new(send);
     let (mut parts, ()) = head.into_parts();
-    let checked = crate::fields::check_request(&mut parts)
-        .and_then(|()| head::content_length(&parts.headers));
+    let checked = crate::fields::check_request(&mut parts).and_then(|()| head::check(&parts));
     let body = match checked {
         Ok(length) => RequestBody::new(receive, length),
         Err(malformed) => {
@@ -373,7 +372,6 @@ async fn respond(
             return Err(malformed.into());
         }
     };
-    let to_head = parts.method == Method::HEAD;
     let response = if parts.method == Method::CONNECT {
         // There is no way to give the application the stream for a tunnel.
         StatusCode::NOT_IMPLEMENTED.into_response()
@@ -381,7 +379,7 @@ async fn respond(
         let Ok(response) = app.oneshot(Request::from_parts(parts, body)).await;
         response
     };
-    responder.send(head::prepare(response), to_head).await
+    responder.send(head::prepare(response)).await
 }
 
 #[cfg(all(test, target_os = "linux", feature = "self-signed"))]
