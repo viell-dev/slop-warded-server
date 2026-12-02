@@ -224,11 +224,13 @@ the application and Warded see a well-formed head on every protocol.
   return. Without the length, an HTTP/1.0 client would take the end of the connection for the end
   of the content. Otherwise a 500 in place of a response whose length is wrong would fail a
   request whose content is fine.
-- **Except for an HTTP/1 `Transfer-Encoding`**, which is the application's choice of framing and
+- **Except for an HTTP/1.1 `Transfer-Encoding`**, which is the application's choice of framing and
   takes precedence over a length (RFC 9112 section 6.3): only chunks carry trailers, and another
   transfer coding would be lost. Its `Content-Length` goes instead, which Axum's handlers add.
   `finish` therefore knows whether HTTP/1 carries the response. HTTP/2 and HTTP/3 have no
-  `Transfer-Encoding`, so their known length applies.
+  `Transfer-Encoding`, so their known length applies. HTTP/1.0 has no chunks either: Hyper drops
+  the field and frames the content by its size hint, which nothing would check, so `finisher`
+  takes the field off first, and the content is framed and checked as without it.
 - **Closing HTTP/3 lingers while data flows.** Closing a QUIC connection discards what Quinn still has
   to send or repeat, and h3 does not report when a response has been received. A fixed delay loses
   responses on slow links.

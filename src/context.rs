@@ -147,6 +147,13 @@ fn read_declared_empty(response: Result<Response, Infallible>) -> Finished {
 
 /// How to finish the response to a request: by its method, and whether HTTP/1 carries it.
 fn finisher(method: &Method, version: Version) -> Finish {
+    if matches!(version, Version::HTTP_09 | Version::HTTP_10) {
+        return match *method {
+            Method::HEAD => |response| finish_head::<true>(without_chunks(response)),
+            Method::CONNECT => |response| finish_connect::<true>(without_chunks(response)),
+            _ => |response| finish::<true>(without_chunks(response)),
+        };
+    }
     match (method, fields::is_http1(version)) {
         (&Method::HEAD, true) => finish_head::<true>,
         (&Method::HEAD, false) => finish_head::<false>,
@@ -155,6 +162,15 @@ fn finisher(method: &Method, version: Version) -> Finish {
         (_, true) => finish::<true>,
         (_, false) => finish::<false>,
     }
+}
+
+/// Take off an application's `Transfer-Encoding`, before HTTP/1.0, which has no chunks.
+///
+/// Hyper would drop it, and frame the content by its size hint, which `finish` would not check: a
+/// failure after the last data would go unseen, as would content that its size hint misstates.
+fn without_chunks(mut response: Response) -> Response {
+    response.headers_mut().remove(TRANSFER_ENCODING);
+    response
 }
 
 /// Give a response the framing of its content, and no content or framing that its status rules
@@ -252,10 +268,11 @@ fn without_content(response: &mut Response) {
 
 /// Frame content of this length, or of an unknown one.
 ///
-/// Over HTTP/1, a `Transfer-Encoding` of the application's is its choice of framing, which takes
+/// Over HTTP/1.1, a `Transfer-Encoding` of the application's is its choice of framing, which takes
 /// precedence over a length (RFC 9112 section 6.3). Hyper then sends the content in chunks, with
 /// its trailers and any other coding. Without the `Content-Length` that Axum's handlers add beside
-/// it, Hyper does not close the connection. HTTP/2 and HTTP/3 have no `Transfer-Encoding`.
+/// it, Hyper does not close the connection. `finisher` takes it off before HTTP/1.0, and HTTP/2 and
+/// HTTP/3 have none.
 fn frame<const HTTP1: bool>(headers: &mut HeaderMap, length: Option<u64>) {
     if HTTP1 && headers.contains_key(TRANSFER_ENCODING) {
         headers.remove(CONTENT_LENGTH);
@@ -680,11 +697,50 @@ mod tests {
         // A body that has ended has no content, whatever its size hint says.
         let mut ended = Frames::new(&[], false);
         ended.ended = true;
+        ended.exact = Some(3);
         let mut response = Response::new(Body::new(ended));
         response.headers_mut().insert(CONTENT_LENGTH, 3.into());
         let response = finish::<false>(response);
         assert_eq!(response.headers()[CONTENT_LENGTH], "0");
         assert!(response.body().is_end_stream());
+    }
+
+    #[tokio::test]
+    async fn http1_0_is_framed_as_without_transfer_encoding() {
+        use http_body_util::BodyExt;
+
+        let chunked = || {
+            let mut known = Frames::new(&["abc"], false).failing();
+            known.exact = Some(3);
+            let mut response = Response::new(Body::new(known));
+            let headers = response.headers_mut();
+            headers.insert(TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
+            response
+        };
+        // HTTP/1.1 sends the chunks, and the failure ends them without their last.
+        let response = finisher(&Method::GET, Version::HTTP_11)(chunked());
+        assert_eq!(response.headers()[TRANSFER_ENCODING], "chunked");
+        // HTTP/1.0 sends the length, and fails the content before the data that reaches it.
+        for method in [Method::GET, Method::CONNECT] {
+            // A failed CONNECT has content, as other responses do.
+            let mut response = chunked();
+            if method == Method::CONNECT {
+                *response.status_mut() = StatusCode::BAD_GATEWAY;
+            }
+            let response = finisher(&method, Version::HTTP_10)(response);
+            assert!(
+                !response.headers().contains_key(TRANSFER_ENCODING),
+                "{method}"
+            );
+            assert_eq!(response.headers()[CONTENT_LENGTH], "3", "{method}");
+            let mut body = response.into_body();
+            assert!(body.frame().await.unwrap().is_err(), "{method}");
+        }
+        let mut head = chunked();
+        head.headers_mut().insert(CONTENT_LENGTH, 3.into());
+        let head = finisher(&Method::HEAD, Version::HTTP_10)(head);
+        assert!(!head.headers().contains_key(TRANSFER_ENCODING));
+        assert_eq!(head.headers()[CONTENT_LENGTH], "3");
     }
 
     #[tokio::test]

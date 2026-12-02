@@ -14,7 +14,8 @@ suite that tests Effect Schema HTTP and Warded against each other.
   application's content does not have its declared Content-Length`. Over HTTP/1, which sends
   nothing after a length of 0, such content is read before the head, and the response is a 500 if
   the content is not empty or fails. A body that has ended counts as empty, whatever length it
-  declares.
+  declares. Over HTTP/1.0, an application's `Transfer-Encoding` is left out, as HTTP/1.0 has no
+  chunks, and the content is checked as without it: Hyper framed it by its size hint, unchecked.
 - **A `:path` of only a query**, such as `?q=1`, is refused over HTTP/2 and HTTP/3 with `the
   request target has no path`, as over HTTP/1.1. It reached the routes as `/`
   ([#39](https://github.com/viell-dev/slop-warded-server/issues/39)).

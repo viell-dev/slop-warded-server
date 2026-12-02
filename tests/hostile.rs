@@ -753,7 +753,15 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         .route("/zero", declared("0", &["abc"]))
         .route(
             "/hinted",
-            axum_get(|| async { Body::new(HintedEmpty(true)) }),
+            axum_get(|| async { Hinted::body(0, &[Ok("x")]) }),
+        )
+        // HTTP/1.0 has no chunks, and frames this by its size hint.
+        .route(
+            "/chunked",
+            axum_get(|| async {
+                let content = Hinted::body(3, &[Ok("abc"), Err("the content failed")]);
+                ([(header::TRANSFER_ENCODING, "chunked")], content)
+            }),
         )
         .route("/right", declared("3", &["ab", "c"]))
         .route("/empty", declared("0", &[]));
@@ -768,9 +776,17 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         });
         body
     }
-    /// Content that its size hint calls empty.
-    struct HintedEmpty(bool);
-    impl http_body::Body for HintedEmpty {
+    /// Content with this exact size hint.
+    struct Hinted(
+        u64,
+        std::collections::VecDeque<Result<&'static str, &'static str>>,
+    );
+    impl Hinted {
+        fn body(exact: u64, frames: &[Result<&'static str, &'static str>]) -> Body {
+            Body::new(Self(exact, frames.iter().copied().collect()))
+        }
+    }
+    impl http_body::Body for Hinted {
         type Data = Bytes;
         type Error = BoxError;
 
@@ -778,12 +794,16 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
             mut self: std::pin::Pin<&mut Self>,
             _: &mut std::task::Context<'_>,
         ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, BoxError>>> {
-            let data = std::mem::take(&mut self.0).then(|| Ok(http_body::Frame::data("x".into())));
-            std::task::Poll::Ready(data)
+            let frame = self.1.pop_front().map(|frame| {
+                frame
+                    .map(|data| http_body::Frame::data(data.into()))
+                    .map_err(BoxError::from)
+            });
+            std::task::Poll::Ready(frame)
         }
 
         fn size_hint(&self) -> http_body::SizeHint {
-            http_body::SizeHint::with_exact(0)
+            http_body::SizeHint::with_exact(self.0)
         }
     }
     let server = common::server(&authority).serve_http(([127, 0, 0, 1], 0).into());
@@ -794,6 +814,7 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         ("/split", None),
         ("/zero", None),
         ("/hinted", None),
+        ("/chunked", None),
         ("/right", Some("abc")),
         ("/empty", Some("")),
     ];
@@ -826,19 +847,25 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
             assert_eq!(actual, expected.unwrap_or(failed), "{version:?} {path}");
         }
     }
-    // HTTP/1.0 ends content without a length with the connection, which cannot show a failure.
-    for (path, status) in [
-        ("/zero", "500 Internal Server Error"),
-        ("/hinted", "500 Internal Server Error"),
-        ("/empty", "200 OK"),
+    // HTTP/1.0 ends content without a length with the connection, which cannot show a failure, so
+    // these have one. `/chunked` fails before its head goes out, which closes the connection.
+    for (path, head) in [
+        ("/zero", Some("500 Internal Server Error")),
+        ("/hinted", Some("500 Internal Server Error")),
+        ("/chunked", None),
+        ("/empty", Some("200 OK")),
     ] {
         let request = format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n");
         let response = common::cleartext(running.http.unwrap(), &request).await;
+        let Some(status) = head else {
+            assert_eq!(response, "", "{path}");
+            continue;
+        };
         let (head, content) = response.split_once("\r\n\r\n").unwrap();
         let mut lines = head.lines();
         assert_eq!(lines.next(), Some(&*format!("HTTP/1.0 {status}")), "{path}");
         assert!(
-            lines.any(|field| field == "content-length: 0"),
+            lines.any(|line| line == "content-length: 0"),
             "{path}: {head}"
         );
         assert_eq!(content, "", "{path}");
