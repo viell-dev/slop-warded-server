@@ -797,29 +797,51 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         ("/right", Some("abc")),
         ("/empty", Some("")),
     ];
+    /// The content of a 200, or how the response failed.
+    async fn outcome(response: Result<Response, BoxError>) -> String {
+        let failure = |error: BoxError| match error.downcast_ref::<h3::error::StreamError>() {
+            Some(h3::error::StreamError::RemoteTerminate { code, .. }) => code.to_string(),
+            _ => "failed".to_owned(),
+        };
+        match response {
+            Ok(response) if response.status() == StatusCode::OK => {
+                text(response).await.unwrap_or_else(failure)
+            }
+            Ok(response) => response.status().to_string(),
+            Err(error) => failure(error),
+        }
+    }
     for version in VERSIONS {
         for (path, expected) in cases {
             let mut client = Client::connect(version, running.https, &authority)
                 .await
                 .unwrap();
-            // HTTP/1 reads content declared to be empty before the head, and answers 500.
-            let received = match client.get(path).await {
-                Ok(response) if response.status() == StatusCode::OK => text(response).await.ok(),
-                _ => None,
+            let failed = match (version, path) {
+                // Content declared to be empty is read before the head.
+                (Version::HTTP_11, "/zero" | "/hinted") => "500 Internal Server Error",
+                (Version::HTTP_3, _) => "H3_INTERNAL_ERROR",
+                _ => "failed",
             };
-            assert_eq!(received.as_deref(), expected, "{version:?} {path}");
+            let actual = outcome(client.get(path).await).await;
+            assert_eq!(actual, expected.unwrap_or(failed), "{version:?} {path}");
         }
     }
-    // HTTP/1.0 ends content of unknown length with the connection, which cannot show a failure.
-    for (path, expected) in [("/zero", "500"), ("/hinted", "500"), ("/empty", "200")] {
+    // HTTP/1.0 ends content without a length with the connection, which cannot show a failure.
+    for (path, status) in [
+        ("/zero", "500 Internal Server Error"),
+        ("/hinted", "500 Internal Server Error"),
+        ("/empty", "200 OK"),
+    ] {
         let request = format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n");
         let response = common::cleartext(running.http.unwrap(), &request).await;
-        let status = format!("HTTP/1.0 {expected} ");
-        assert!(response.starts_with(&status), "{path}: {response:?}");
+        let (head, content) = response.split_once("\r\n\r\n").unwrap();
+        let mut lines = head.lines();
+        assert_eq!(lines.next(), Some(&*format!("HTTP/1.0 {status}")), "{path}");
         assert!(
-            response.contains("content-length: 0\r\n"),
-            "{path}: {response:?}"
+            lines.any(|field| field == "content-length: 0"),
+            "{path}: {head}"
         );
+        assert_eq!(content, "", "{path}");
     }
     // What HTTP/2 sends, which a client that checks lengths, as Hyper's does, cannot show: a
     // reset with INTERNAL_ERROR, and not the end of the stream.

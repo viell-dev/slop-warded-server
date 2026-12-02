@@ -219,9 +219,11 @@ the application and Warded see a well-formed head on every protocol.
   so `DeclaredLength` holds that data until the body ends over HTTP/1. HTTP/2 and HTTP/3 send it at
   once and fail the stream after it, since holding it would also hold back data that waits for
   trailers. Hyper's HTTP/1.1 reads nothing after a length of 0, so `read_declared_empty` reads such
-  content before the head goes out, and answers 500 if it is not empty. Without the length, an
-  HTTP/1.0 client would take the end of the connection for the end of the content. Otherwise a
-  500 in place of a response whose length is wrong would fail a request whose content is fine.
+  content before the head goes out, and answers 500 if it is not empty or fails. The head waits for
+  the content to end, which no timeout of the server's bounds, as for a handler that does not
+  return. Without the length, an HTTP/1.0 client would take the end of the connection for the end
+  of the content. Otherwise a 500 in place of a response whose length is wrong would fail a
+  request whose content is fine.
 - **Except for an HTTP/1 `Transfer-Encoding`**, which is the application's choice of framing and
   takes precedence over a length (RFC 9112 section 6.3): only chunks carry trailers, and another
   transfer coding would be lost. Its `Content-Length` goes instead, which Axum's handlers add.

@@ -143,20 +143,21 @@ with the reason. Fix the client.
 
 ## Other 500s
 
-| Log                                                           | Cause and fix                                                                                                                                                     |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `could not select a route … trusted HTTPS context is missing` | A test without the server has to insert [`TransportSecurity`](./testing.md), or the project uses two versions of `warded`; import it from `warded_server`         |
-| `the application responded with an informational status`      | The handler answered with a 1xx status, such as 103, as its final response, which none can be; the client got a 500. Over HTTP/1.1, a 101 upgrades the connection |
+| Log                                                                      | Cause and fix                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `could not select a route … trusted HTTPS context is missing`            | A test without the server has to insert [`TransportSecurity`](./testing.md), or the project uses two versions of `warded`; import it from `warded_server`                                                                          |
+| `the application responded with an informational status`                 | The handler answered with a 1xx status, such as 103, as its final response, which none can be; the client got a 500. Over HTTP/1.1, a 101 upgrades the connection                                                                  |
+| `the content failed before the head went out, and the response is a 500` | Over HTTP/1, a response declared `Content-Length: 0` for content that the server could not know to be empty, so it read the content before the head. It had some, or failed, as the `error` says. Leave the field out for a stream |
 
 ## A warning about `Content-Length`
 
 Where the server knows the length of a response's content, it sends that length, whatever the
 application declared, unless the application chose `Transfer-Encoding` over HTTP/1.1, which then
 frames the response instead. Where it does not know it, as for a stream, it sends the declared
-length and fails the response if the content does not have it. Over HTTP/1.1, content declared to
-be empty is read before the response goes out, which is then a 500 if it has content. The warning
-names the application's `declared` values. Leave the field out, and the server sets it where it
-can.
+length and fails the response if the content does not have it. Over HTTP/1, content declared to be
+empty is read before the response goes out, which waits for it to end and is a
+[500](#other-500s) if it has content or fails. The warning names the application's `declared`
+values. Leave the field out, and the server sets it where it can.
 
 | Log                                                                        | Cause                                                                                                                                      |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
