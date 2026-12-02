@@ -751,6 +751,10 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         // no content to read.
         .route("/split", declared("3", &["abc", "d"]))
         .route("/zero", declared("0", &["abc"]))
+        .route(
+            "/hinted",
+            axum_get(|| async { Body::new(HintedEmpty(true)) }),
+        )
         .route("/right", declared("3", &["ab", "c"]))
         .route("/empty", declared("0", &[]));
     fn stream(pieces: &'static [&'static str]) -> Body {
@@ -764,6 +768,24 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         });
         body
     }
+    /// Content that its size hint calls empty.
+    struct HintedEmpty(bool);
+    impl http_body::Body for HintedEmpty {
+        type Data = Bytes;
+        type Error = BoxError;
+
+        fn poll_frame(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, BoxError>>> {
+            let data = std::mem::take(&mut self.0).then(|| Ok(http_body::Frame::data("x".into())));
+            std::task::Poll::Ready(data)
+        }
+
+        fn size_hint(&self) -> http_body::SizeHint {
+            http_body::SizeHint::with_exact(0)
+        }
+    }
     let server = common::server(&authority).serve_http(([127, 0, 0, 1], 0).into());
     let running = Running::start(server, app);
     let cases = [
@@ -771,6 +793,7 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         ("/long", None),
         ("/split", None),
         ("/zero", None),
+        ("/hinted", None),
         ("/right", Some("abc")),
         ("/empty", Some("")),
     ];
@@ -779,12 +802,24 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
             let mut client = Client::connect(version, running.https, &authority)
                 .await
                 .unwrap();
+            // HTTP/1 reads content declared to be empty before the head, and answers 500.
             let received = match client.get(path).await {
-                Ok(response) => text(response).await.ok(),
-                Err(_) => None,
+                Ok(response) if response.status() == StatusCode::OK => text(response).await.ok(),
+                _ => None,
             };
             assert_eq!(received.as_deref(), expected, "{version:?} {path}");
         }
+    }
+    // HTTP/1.0 ends content of unknown length with the connection, which cannot show a failure.
+    for (path, expected) in [("/zero", "500"), ("/hinted", "500"), ("/empty", "200")] {
+        let request = format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n");
+        let response = common::cleartext(running.http.unwrap(), &request).await;
+        let status = format!("HTTP/1.0 {expected} ");
+        assert!(response.starts_with(&status), "{path}: {response:?}");
+        assert!(
+            response.contains("content-length: 0\r\n"),
+            "{path}: {response:?}"
+        );
     }
     // What HTTP/2 sends, which a client that checks lengths, as Hyper's does, cannot show: a
     // reset with INTERNAL_ERROR, and not the end of the stream.

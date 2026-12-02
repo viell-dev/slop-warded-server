@@ -153,10 +153,10 @@ with the reason. Fix the client.
 Where the server knows the length of a response's content, it sends that length, whatever the
 application declared, unless the application chose `Transfer-Encoding` over HTTP/1.1, which then
 frames the response instead. Where it does not know it, as for a stream, it sends the declared
-length and fails the response if the content does not have it. Over HTTP/1.1, a stream that
-declares a length of 0 goes in chunks instead, so that the server can tell whether it has content.
-The warning names the application's `declared` values. Leave the field out, and the server sets it
-where it can.
+length and fails the response if the content does not have it. Over HTTP/1.1, content declared to
+be empty is read before the response goes out, which is then a 500 if it has content. The warning
+names the application's `declared` values. Leave the field out, and the server sets it where it
+can.
 
 | Log                                                                        | Cause                                                                                                                                      |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |

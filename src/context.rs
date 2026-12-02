@@ -10,7 +10,10 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use futures_util::future::Either;
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Either, Then},
+};
 use http_body::{Frame, SizeHint};
 use std::{
     convert::Infallible,
@@ -32,7 +35,15 @@ pub(crate) enum Security {
 
 type Finish = fn(Response) -> Response;
 
-type Routed = <MapResponse<axum::Router, Finish> as Service<Request<Body>>>::Future;
+/// A finished response, once what it needs before its head goes out is done.
+type Finished =
+    Either<Ready<Result<Response, Infallible>>, BoxFuture<'static, Result<Response, Infallible>>>;
+
+type Routed = Then<
+    <MapResponse<axum::Router, Finish> as Service<Request<Body>>>::Future,
+    Finished,
+    fn(Result<Response, Infallible>) -> Finished,
+>;
 
 /// The application as seen by one connection.
 #[derive(Clone)]
@@ -68,6 +79,11 @@ where
 
     fn call(&mut self, request: Request<B>) -> Self::Future {
         let finish = finisher(request.method(), request.version());
+        let before_head: fn(_) -> Finished = if fields::is_http1(request.version()) {
+            read_declared_empty
+        } else {
+            |response| Either::Left(ready(response))
+        };
         let (mut parts, body) = request.into_parts();
         // Before the application and its routes. The HTTP/3 bridge refuses such heads itself, as
         // stream errors.
@@ -94,8 +110,33 @@ where
         if matches!(request.version(), Version::HTTP_2 | Version::HTTP_3) {
             join_cookies(request.headers_mut());
         }
-        Either::Right(MapResponse::new(self.app.clone(), finish).call(request))
+        let routed = MapResponse::new(self.app.clone(), finish).call(request);
+        Either::Right(routed.then(before_head))
     }
+}
+
+/// Read content that its response declares to be empty before the head goes out over HTTP/1, and
+/// answer 500 if it has some.
+///
+/// Hyper's HTTP/1.1 sends nothing after `Content-Length: 0`, and drops the body without reading
+/// it, so a client would take the empty response for the whole of the content. Leaving out the
+/// length would not do: an HTTP/1.0 client takes the end of the connection for the end of the
+/// content.
+fn read_declared_empty(response: Result<Response, Infallible>) -> Finished {
+    let Ok(response) = response;
+    if response.body().is_end_stream() || fields::declared_length(response.headers()) != Ok(Some(0))
+    {
+        return Either::Left(ready(Ok(response)));
+    }
+    Either::Right(Box::pin(async move {
+        let (parts, mut body) = response.into_parts();
+        let first = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
+        // `DeclaredLength` fails content and logs it, and HTTP/1 has no trailers after a length.
+        Ok(match first {
+            Some(Err(_)) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            None | Some(Ok(_)) => Response::from_parts(parts, Body::empty()),
+        })
+    }))
 }
 
 /// How to finish the response to a request: by its method, and whether HTTP/1 carries it.
@@ -145,12 +186,8 @@ fn finish<const HTTP1: bool>(mut response: Response) -> Response {
             if !response.body().is_end_stream()
                 && let Ok(Some(declared)) = fields::declared_length(response.headers())
             {
-                // Hyper's HTTP/1.1 sends no content after a length of 0, and drops the body
-                // without reading it. In chunks, it reads the body, which fails if it has content.
-                if HTTP1 && declared == 0 && length.is_none() {
-                    response.headers_mut().remove(CONTENT_LENGTH);
-                }
-                response = response.map(|body| Body::new(DeclaredLength::new(body, declared)));
+                let checked = |body| Body::new(DeclaredLength::new(body, declared, HTTP1));
+                response = response.map(checked);
             }
         }
     }
@@ -260,25 +297,30 @@ fn keep_declared_length(headers: &mut HeaderMap) {
 /// any length, and Hyper's HTTP/1.1 cuts off what is longer than it. Content of known length is
 /// checked too, since its size hint is only the body's word. Failing the body ends the response as
 /// a failure on every protocol: Hyper closes an HTTP/1.1 connection and resets an HTTP/2 stream,
-/// and the HTTP/3 bridge resets its stream.
+/// and the HTTP/3 bridge resets its stream. Over HTTP/1, `read_declared_empty` reads content
+/// declared to be empty.
 struct DeclaredLength {
     body: Body,
     declared: u64,
     /// What the declared length leaves to come.
     remaining: u64,
-    /// The data that reaches the length, held until the body ends. Hyper's HTTP/1.1 takes it for
-    /// the last, and drops the body without asking whether more comes.
+    /// Whether HTTP/1 carries the content. Hyper's HTTP/1.1 sends data that reaches the length as
+    /// the last, and drops the body without asking whether more comes, so that data is held until
+    /// the body ends. HTTP/2 and HTTP/3 send it at once, and fail the stream after it.
+    http1: bool,
+    /// The data held.
     last: Option<Bytes>,
-    /// Set once the body has ended, to the trailers that are still to give.
+    /// Set once the body has ended or failed, to the trailers that are still to give.
     ended: Option<Option<HeaderMap>>,
 }
 
 impl DeclaredLength {
-    fn new(body: Body, declared: u64) -> Self {
+    fn new(body: Body, declared: u64, http1: bool) -> Self {
         Self {
             body,
             declared,
             remaining: declared,
+            http1,
             last: None,
             ended: None,
         }
@@ -290,7 +332,7 @@ impl DeclaredLength {
             .remaining
             .checked_sub(data.len() as u64)
             .ok_or("the content is longer than its Content-Length")?;
-        if self.remaining == 0 {
+        if self.remaining == 0 && self.http1 {
             self.last = Some(data);
             return Ok(None);
         }
@@ -342,13 +384,17 @@ impl HttpBody for DeclaredLength {
                     },
                 },
                 None => this.end(None),
-                Some(Err(error)) => return Poll::Ready(Some(Err(error))),
+                Some(Err(error)) => {
+                    this.ended = Some(None);
+                    return Poll::Ready(Some(Err(error)));
+                }
             };
             match next {
                 Ok(Some(frame)) => return Poll::Ready(Some(Ok(frame))),
                 // The data that reached the length is held, or the body ended without trailers.
                 Ok(None) => {}
                 Err(error) => {
+                    this.ended = Some(None);
                     tracing::warn!(
                         declared = this.declared,
                         error,
@@ -369,7 +415,14 @@ impl HttpBody for DeclaredLength {
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
+        let held = self.last.as_ref().map_or(0, |last| last.len() as u64);
+        let body = self.body.size_hint();
+        let mut hint = SizeHint::new();
+        hint.set_lower(body.lower().saturating_add(held));
+        if let Some(upper) = body.upper() {
+            hint.set_upper(upper.saturating_add(held));
+        }
+        hint
     }
 }
 
@@ -438,26 +491,61 @@ mod tests {
         }
     }
 
+    /// A body of these frames, which fails the test when it is polled after its end.
+    struct Frames {
+        frames: std::collections::VecDeque<Frame<Bytes>>,
+        exact: Option<u64>,
+        ended: bool,
+    }
+
+    impl Frames {
+        fn new(pieces: &[&'static str], trailers: bool) -> Self {
+            let data = pieces.iter().map(|piece| Frame::data(Bytes::from(*piece)));
+            let trailers = trailers.then(|| {
+                Frame::trailers(HeaderMap::from_iter([(
+                    COOKIE,
+                    HeaderValue::from_static("a=1"),
+                )]))
+            });
+            Self {
+                frames: data.chain(trailers).collect(),
+                exact: None,
+                ended: false,
+            }
+        }
+    }
+
+    impl HttpBody for Frames {
+        type Data = Bytes;
+        type Error = Infallible;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+            assert!(!self.ended, "polled after its end");
+            let frame = self.frames.pop_front();
+            self.ended = frame.as_ref().is_none_or(Frame::is_trailers);
+            Poll::Ready(frame.map(Ok))
+        }
+
+        fn size_hint(&self) -> SizeHint {
+            self.exact.map_or_else(SizeHint::new, SizeHint::with_exact)
+        }
+    }
+
+    fn declaring<const HTTP1: bool>(body: Frames, declared: u64) -> Body {
+        let mut response = Response::new(Body::new(body));
+        response
+            .headers_mut()
+            .insert(CONTENT_LENGTH, declared.into());
+        finish::<HTTP1>(response).into_body()
+    }
+
     #[tokio::test]
     async fn content_fails_unless_it_has_its_declared_length() {
-        use http_body_util::{BodyExt, StreamBody};
+        use http_body_util::BodyExt;
 
-        let trailers = || HeaderMap::from_iter([(COOKIE, HeaderValue::from_static("a=1"))]);
-        let stream = |pieces: &[&'static str], with_trailers: bool| {
-            let data = pieces.iter().map(|piece| Frame::data(Bytes::from(*piece)));
-            let frames: Vec<Result<_, Infallible>> = data
-                .chain(with_trailers.then(|| Frame::trailers(trailers())))
-                .map(Ok)
-                .collect();
-            Body::new(StreamBody::new(futures_util::stream::iter(frames)))
-        };
-        let declaring = |body: Body, declared: u64| {
-            let mut response = Response::new(body);
-            response
-                .headers_mut()
-                .insert(CONTENT_LENGTH, declared.into());
-            finish::<false>(response).into_body()
-        };
         for (pieces, declared, complete) in [
             (&["ab", "c"][..], 3, true),
             (&["abc", ""], 3, true),
@@ -469,76 +557,95 @@ mod tests {
             (&["abc", "d"], 3, false),
             (&["a"], 0, false),
         ] {
-            for with_trailers in [false, true] {
-                let body = declaring(stream(pieces, with_trailers), declared);
-                let collected = body.collect().await;
-                let case = format!("{pieces:?} {declared} {with_trailers}");
-                assert_eq!(collected.is_ok(), complete, "{case}");
-                if let Ok(collected) = collected {
-                    assert_eq!(collected.trailers().is_some(), with_trailers, "{case}");
-                    assert_eq!(collected.to_bytes(), pieces.concat(), "{case}");
+            for trailers in [false, true] {
+                for http1 in [false, true] {
+                    let frames = Frames::new(pieces, trailers);
+                    let body = if http1 {
+                        declaring::<true>(frames, declared)
+                    } else {
+                        declaring::<false>(frames, declared)
+                    };
+                    let collected = body.collect().await;
+                    let case = format!("{pieces:?} {declared} {trailers} {http1}");
+                    assert_eq!(collected.is_ok(), complete, "{case}");
+                    if let Ok(collected) = collected {
+                        assert_eq!(collected.trailers().is_some(), trailers, "{case}");
+                        assert_eq!(collected.to_bytes(), pieces.concat(), "{case}");
+                    }
                 }
             }
         }
         // The protocols ask for the end of content that is short, and get the failure.
-        assert!(!declaring(stream(&[], false), 3).is_end_stream());
-        // Hyper's HTTP/1.1 sends data that reaches the length as the last, so it comes once the
-        // content has ended, as the end.
-        let mut body = declaring(stream(&["abc", "d"], false), 3);
+        assert!(!declaring::<false>(Frames::new(&[], false), 3).is_end_stream());
+    }
+
+    #[tokio::test]
+    async fn data_that_reaches_the_length_waits_for_the_end_over_http1() {
+        use http_body_util::BodyExt;
+
+        // Hyper's HTTP/1.1 sends it as the last.
+        let mut body = declaring::<true>(Frames::new(&["abc", "d"], false), 3);
         assert!(body.frame().await.unwrap().is_err());
-        let mut body = declaring(stream(&["abc"], false), 3);
-        let last = body.frame().await.unwrap().unwrap();
-        assert_eq!(last.into_data().unwrap(), "abc");
+        let mut body = declaring::<true>(Frames::new(&["abc"], true), 3);
+        let data = body.frame().await.unwrap().unwrap();
+        assert_eq!(data.into_data().unwrap(), "abc");
+        assert!(!body.is_end_stream());
+        assert!(body.frame().await.unwrap().unwrap().is_trailers());
         assert!(body.is_end_stream());
+        // HTTP/2 and HTTP/3 send it at once, and fail the stream after it.
+        let mut body = declaring::<false>(Frames::new(&["abc", "d"], false), 3);
+        let data = body.frame().await.unwrap().unwrap();
+        assert_eq!(data.into_data().unwrap(), "abc");
+        assert!(body.frame().await.unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn content_that_failed_its_length_is_not_read_again() {
+        use http_body_util::BodyExt;
+
+        for (pieces, trailers) in [(&["ab"][..], false), (&["ab"], true), (&["abcd"], false)] {
+            let mut body = declaring::<false>(Frames::new(pieces, trailers), 3);
+            while let Some(frame) = body.frame().await {
+                if frame.is_err() {
+                    break;
+                }
+            }
+            assert!(body.frame().await.is_none(), "{pieces:?} {trailers}");
+        }
     }
 
     #[tokio::test]
     async fn content_of_known_length_is_checked_too() {
         use http_body_util::BodyExt;
 
-        /// Content shorter than its size hint says.
-        struct Short(Option<Bytes>);
-
-        impl HttpBody for Short {
-            type Data = Bytes;
-            type Error = Infallible;
-
-            fn poll_frame(
-                mut self: Pin<&mut Self>,
-                _: &mut Context<'_>,
-            ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
-                Poll::Ready(self.0.take().map(|data| Ok(Frame::data(data))))
-            }
-
-            fn size_hint(&self) -> SizeHint {
-                SizeHint::with_exact(3)
-            }
-        }
-
-        let response = finish::<false>(Response::new(Body::new(Short(Some("ab".into())))));
+        let mut short = Frames::new(&["ab"], false);
+        short.exact = Some(3);
+        let response = finish::<false>(Response::new(Body::new(short)));
         assert_eq!(response.headers()[CONTENT_LENGTH], "3");
         assert!(response.into_body().collect().await.is_err());
     }
 
-    #[test]
-    fn content_declared_empty_goes_in_chunks_over_http1() {
-        let response = || {
-            let stream = futures_util::stream::empty::<Result<Bytes, Infallible>>();
-            let mut response = Response::new(Body::from_stream(stream));
+    #[tokio::test]
+    async fn content_declared_empty_is_read_before_the_head_over_http1() {
+        let read = |body: Frames| async move {
+            let mut response = Response::new(Body::new(body));
             response.headers_mut().insert(CONTENT_LENGTH, 0.into());
+            let Ok(response) = read_declared_empty(Ok(finish::<true>(response))).await;
             response
         };
-        // Hyper would send the length, and drop the content without reading it.
-        assert!(
-            !finish::<true>(response())
-                .headers()
-                .contains_key(CONTENT_LENGTH)
-        );
-        assert_eq!(finish::<false>(response()).headers()[CONTENT_LENGTH], "0");
-        // Content that is known to be empty keeps its length.
-        let mut empty = Response::new(Body::empty());
-        empty.headers_mut().insert(CONTENT_LENGTH, 0.into());
-        assert_eq!(finish::<true>(empty).headers()[CONTENT_LENGTH], "0");
+        for (pieces, trailers) in [(&[][..], false), (&["", ""], true)] {
+            let response = read(Frames::new(pieces, trailers)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{pieces:?} {trailers}");
+            assert_eq!(response.headers()[CONTENT_LENGTH], "0");
+            assert!(response.body().is_end_stream());
+        }
+        let response = read(Frames::new(&["abc"], false)).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        // A size hint of 0 is only the body's word.
+        let mut hinted = Frames::new(&["x"], false);
+        hinted.exact = Some(0);
+        let response = read(hinted).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[test]
