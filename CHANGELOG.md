@@ -11,8 +11,9 @@ suite that tests Effect Schema HTTP and Warded against each other.
   responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset
   the stream. HTTP/2 sent the part as a complete response, and HTTP/1.1 cut off what was longer
   ([#44](https://github.com/viell-dev/slop-warded-server/issues/44)). The log warns with `the
-  application's content does not have its declared Content-Length`. Over HTTP/1.1, a stream that
-  declares a length of 0 goes in chunks, since Hyper would send it without reading it.
+  application's content does not have its declared Content-Length`. Over HTTP/1, which sends
+  nothing after a length of 0, such content is read before the head, and has a 500 if it is not
+  empty.
 - **A `:path` of only a query**, such as `?q=1`, is refused over HTTP/2 and HTTP/3 with `the
   request target has no path`, as over HTTP/1.1. It reached the routes as `/`
   ([#39](https://github.com/viell-dev/slop-warded-server/issues/39)).
