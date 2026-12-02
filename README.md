@@ -86,7 +86,8 @@ Warded routes. `warded_server::app` turns Warded routes into an `axum::Router`, 
   malformed are refused before routing, apart from [a few][limits] that the libraries beneath hide
   from the server. Every response has `Date` and, where it is known, the true
   `Content-Length`, unless the application chose `Transfer-Encoding` over HTTP/1.1.
-- **Streaming both ways**, with trailers, and errors that a client cannot mistake for the end.
+- **Streaming both ways**, with trailers, and errors that a client cannot mistake for the end, apart
+  from an HTTP/1.0 one without a length.
 - **Redirects from HTTP**, or the application itself on the cleartext listener.
 - **A development address** over plain HTTP on loopback, whose pages reload when the server
   restarts.
