@@ -128,6 +128,7 @@ with the reason. Fix the client.
 | `the Host field is not a valid host`                | A value that is not a host with an optional port, such as `example.com/x`, `user@example.com`, `example.com:http` or `:80`, also beside a target such as `http://example.com/` |
 | `the request target names an invalid host`          | The same in the target or `:authority`, such as `http://user@example.com/` or `http://:80/`                                                                                    |
 | `the Host field names another host than :authority` | An HTTP/2 or HTTP/3 client sent both, for different hosts                                                                                                                      |
+| `the request target has no path`                    | An HTTP/2 `:path` of only a query, such as `?q=1`, where the path has to begin with `/`                                                                                        |
 
 ## A 400 or 500 from an extractor
 
@@ -151,13 +152,15 @@ with the reason. Fix the client.
 
 Where the server knows the length of a response's content, it sends that length, whatever the
 application declared, unless the application chose `Transfer-Encoding` over HTTP/1.1, which then
-frames the response instead. The warning names the application's `declared` values. Leave the
-field out, and the server sets it.
+frames the response instead. Where it does not know it, as for a stream, it sends the declared
+length and fails the response if the content does not have it. The warning names the application's
+`declared` values. Leave the field out, and the server sets it where it can.
 
 | Log                                                                        | Cause                                                                                                                                      |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `the application declared a Content-Length that its content does not have` | A handler or layer set a `Content-Length` other than its content's length, often after changing the content. The `length` was sent instead |
 | `the application declared an invalid Content-Length`                       | Different values, or one that is not a number, for content whose length is not known. None was sent                                        |
+| `the application's content does not have its declared Content-Length`      | Streamed content ended before the declared length, or went past it, as the `error` says. The client got a failed response, not a short one |
 
 ## Requests fail without a response
 

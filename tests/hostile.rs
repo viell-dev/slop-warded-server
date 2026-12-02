@@ -247,9 +247,18 @@ async fn a_malformed_http3_head_does_not_reach_the_application() {
         // h3 compares the first Host field with :authority.
         two(field("host", "localhost"), field("host", "other.example")),
         two(field("host", "localhost"), field("host", "localhost")),
+        // h3 knows these, and puts them in the extensions of a POST.
+        field(":protocol", "webtransport"),
+        field(":protocol", "connect-udp"),
     ] {
         let bytes = with_body(&more);
         assert!(raw(&client.quic, &bytes).await.is_err(), "{more:02x?}");
+    }
+    // A :path of only a query, and the control with a path.
+    for (path, served) in [("?q=1", false), ("?", false), ("/?q=1", true)] {
+        let response = raw(&client.quic, &headers_frame("GET", path, &[])).await;
+        let ok = response.is_ok_and(|response| has_status(&response, StatusCode::OK));
+        assert_eq!(ok, served, "{path}");
     }
     // GET / over https, without :authority or Host, which h3 refuses itself, and with an
     // :authority that is not a host.
@@ -739,9 +748,11 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
         tokio::spawn(async move { sender.send_data("abc".into()).await });
         body
     }
-    let running = Running::start(common::server(&authority), app);
+    let server = common::server(&authority).serve_http(([127, 0, 0, 1], 0).into());
+    let running = Running::start(server, app);
+    let cases = [("/short", false), ("/long", false), ("/right", true)];
     for version in VERSIONS {
-        for (path, complete) in [("/short", false), ("/long", false), ("/right", true)] {
+        for (path, complete) in cases {
             let mut client = Client::connect(version, running.https, &authority)
                 .await
                 .unwrap();
@@ -750,11 +761,20 @@ async fn a_response_that_does_not_match_its_length_is_not_a_complete_one() {
                 Err(_) => None,
             };
             let expected = complete.then(|| "abc".to_owned());
-            // Hyper cuts a longer HTTP/1.1 body off at its length, which is a complete response.
-            if (version, path) != (Version::HTTP_11, "/long") {
-                assert_eq!(received, expected, "{version:?} {path}");
-            }
+            assert_eq!(received, expected, "{version:?} {path}");
         }
+    }
+    // What HTTP/2 sends, which a client that checks lengths, as Hyper's does, cannot show: a
+    // reset with INTERNAL_ERROR, and not the end of the stream.
+    for (path, complete) in cases {
+        let block = common::http2_get(path);
+        let exchange = common::raw_http2_exchange(running.http.unwrap(), &block).await;
+        let expected = if complete {
+            Ok((Some(200), b"abc".to_vec()))
+        } else {
+            Err(2)
+        };
+        assert_eq!(exchange, expected, "{path}");
     }
 }
 

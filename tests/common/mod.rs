@@ -509,11 +509,35 @@ pub const HOSTLESS_GET: [u8; 3] = [0x82, 0x87, 0x84];
 /// Returns the response's status, where HPACK names it by its static table (200 and 400), and its
 /// content.
 pub async fn raw_http2(address: SocketAddr, block: &[u8]) -> (Option<u16>, Vec<u8>) {
+    let exchange = raw_http2_exchange(address, block).await;
+    exchange.unwrap_or_else(|code| panic!("the request was reset with {code:#x}"))
+}
+
+/// `GET http://localhost` and this `:path`, as an HPACK header block.
+pub fn http2_get(path: &str) -> Vec<u8> {
+    // :method GET and :scheme http from the static table, then :path and :authority with their
+    // names from it and literal values.
+    let mut block = vec![0x82, 0x86];
+    for (name, value) in [(0x04, path), (0x01, "localhost")] {
+        block.push(name);
+        block.push(value.len().try_into().unwrap());
+        block.extend_from_slice(value.as_bytes());
+    }
+    block
+}
+
+/// As `raw_http2`, but a stream that the server resets is the error code of its RST_STREAM.
+pub async fn raw_http2_exchange(
+    address: SocketAddr,
+    block: &[u8],
+) -> Result<(Option<u16>, Vec<u8>), u32> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const DATA: u8 = 0;
     const HEADERS: u8 = 1;
+    const RST_STREAM: u8 = 3;
     const SETTINGS: u8 = 4;
+    const GOAWAY: u8 = 7;
     const END_STREAM: u8 = 1;
     const ACK: u8 = 1;
     soon(async {
@@ -545,12 +569,14 @@ pub async fn raw_http2(address: SocketAddr, block: &[u8]) -> (Option<u16>, Vec<u
                     };
                 }
                 (DATA, 1) => content.extend(payload),
-                // RST_STREAM and GOAWAY.
-                (3, 1) | (7, _) => panic!("the request ended with frame {kind}: {payload:02x?}"),
+                (RST_STREAM, 1) => {
+                    return Err(u32::from_be_bytes(payload[..4].try_into().unwrap()));
+                }
+                (GOAWAY, _) => panic!("the connection ended with GOAWAY: {payload:02x?}"),
                 _ => {}
             }
             if id == 1 && matches!(kind, DATA | HEADERS) && flags & END_STREAM != 0 {
-                return (status, content);
+                return Ok((status, content));
             }
         }
     })
