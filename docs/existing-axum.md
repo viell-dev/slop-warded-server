@@ -120,13 +120,14 @@ addresses:
 
 ```rust,no_run
 use axum::{Router, routing::get};
-use warded_server::{Server, Tls};
+use warded_server::Server;
 
 #[tokio::main]
 async fn main() -> Result<(), warded_server::Error> {
     let app = Router::new().route("/", get(|| async { "Hello" }));
-    let tls = Tls::from_pem_files("fullchain.pem", "privkey.pem")?;
-    let server = Server::new(tls.clone()).https(([0, 0, 0, 0], 443).into());
+    let server = Server::from_env()?;
+    // Its certificate, which reload_on_hangup reads again from the files.
+    let tls = server.tls().clone();
 
     let bound = server.bind()?;
     println!("ready on {}", bound.https_addr());
@@ -144,5 +145,6 @@ async fn main() -> Result<(), warded_server::Error> {
 
 `shutdown_signal` completes on the signals that `serve` listens for, and stops nothing by itself.
 `serve` reloads certificate files on `SIGHUP`. With `serve_until`, **`SIGHUP` ends the process**
-unless you spawn `reload_on_hangup`, as here, or handle the signal yourself and call `Tls::reload`.
-A second Ctrl+C does nothing here, either, so keep the grace period short enough.
+unless you spawn `reload_on_hangup` with the server's `tls()`, as here, or handle the signal
+yourself and call `Tls::reload`. A second Ctrl+C does nothing here, either, so keep the grace period
+short enough.

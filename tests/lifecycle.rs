@@ -84,8 +84,9 @@ async fn an_unusable_certificate_is_reported() {
 #[tokio::test]
 async fn new_connections_present_a_reloaded_certificate() {
     let authority = Authority::new();
-    let tls = authority.tls();
-    let server = Server::new(tls.clone()).https(([127, 0, 0, 1], 0).into());
+    let server = Server::new(authority.tls()).https(([127, 0, 0, 1], 0).into());
+    // What a caller of `from_env` has, too.
+    let tls = server.tls().clone();
     let running = Running::start(server, fine());
     let presented = async || {
         let mut certificates = Vec::new();
