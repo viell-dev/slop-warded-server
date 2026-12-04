@@ -115,10 +115,13 @@ async fn the_development_address_must_be_loopback() {
     for address in ["0.0.0.0:0", "[::]:0", "192.0.2.1:3000"] {
         let address = address.parse().unwrap();
         let result = development(&authority).development(address).bind();
-        let Err(error @ Error::Development { address: refused }) = result else {
+        let Err(error) = result else {
             panic!("{address} was not refused");
         };
-        assert_eq!(refused, address);
+        assert!(
+            matches!(error, Error::DevelopmentAddress { address: refused, .. } if refused == address),
+            "{error:?}"
+        );
         assert_eq!(
             error.to_string(),
             format!(

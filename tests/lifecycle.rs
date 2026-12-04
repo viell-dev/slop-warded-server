@@ -58,7 +58,8 @@ async fn unusable_limits_are_reported() {
     assert!(matches!(
         result,
         Err(Error::Limit {
-            field: "idle_timeout"
+            field: "idle_timeout",
+            ..
         })
     ));
 }
@@ -77,7 +78,7 @@ async fn an_unusable_certificate_is_reported() {
     // A key that belongs to another certificate.
     let other = Authority::new();
     let result = Tls::from_pem_files(authority.chain(), other.key());
-    assert!(matches!(result, Err(Error::Certificate(_))));
+    assert!(matches!(result, Err(Error::Certificate { .. })));
 }
 
 #[tokio::test]

@@ -61,7 +61,10 @@ impl Tls {
     #[cfg(feature = "self-signed")]
     pub fn self_signed<N: Into<String>>(names: impl IntoIterator<Item = N>) -> Result<Self, Error> {
         let names: Vec<_> = names.into_iter().map(Into::into).collect();
-        let generated = rcgen::generate_simple_self_signed(names).map_err(Error::Generate)?;
+        let generated =
+            rcgen::generate_simple_self_signed(names).map_err(|error| Error::Generate {
+                source: error.into(),
+            })?;
         let key = PrivateKeyDer::Pkcs8(generated.signing_key.serialize_der().into());
         let current = certified(vec![generated.cert.into()], key)?;
         Ok(Self::new(current, None))
@@ -107,7 +110,7 @@ impl Tls {
         // library in the application could have installed or left out.
         let mut config = ServerConfig::builder_with_provider(provider())
             .with_protocol_versions(versions)
-            .map_err(Error::Tls)?
+            .map_err(Error::tls)?
             .with_no_client_auth()
             .with_cert_resolver(self.current.clone());
         config.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
@@ -135,11 +138,11 @@ impl Files {
             })
             .map_err(|source| Error::Read {
                 path: self.chain.clone(),
-                source,
+                source: source.into(),
             })?;
         let key = PrivateKeyDer::from_pem_file(&self.key).map_err(|source| Error::Read {
             path: self.key.clone(),
-            source,
+            source: source.into(),
         })?;
         certified(chain, key)
     }
@@ -149,7 +152,7 @@ fn certified(
     chain: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
 ) -> Result<CertifiedKey, Error> {
-    CertifiedKey::from_der(chain, key, &provider()).map_err(Error::Certificate)
+    CertifiedKey::from_der(chain, key, &provider()).map_err(Error::certificate)
 }
 
 fn provider() -> Arc<CryptoProvider> {
