@@ -42,7 +42,10 @@ impl Tls {
     ///
     /// The chain starts with the server's own certificate, followed by intermediates. Certbot
     /// calls it `fullchain.pem`. The files are read again by [`Tls::reload`].
-    pub fn pem_files(chain: impl Into<PathBuf>, key: impl Into<PathBuf>) -> Result<Self, Error> {
+    pub fn from_pem_files(
+        chain: impl Into<PathBuf>,
+        key: impl Into<PathBuf>,
+    ) -> Result<Self, Error> {
         let files = Files {
             chain: chain.into(),
             key: key.into(),
@@ -64,7 +67,7 @@ impl Tls {
         Ok(Self::new(current, None))
     }
 
-    /// Read the files given to [`Tls::pem_files`] again.
+    /// Read the files given to [`Tls::from_pem_files`] again.
     ///
     /// On failure the previous certificate stays in use. A generated certificate has no files,
     /// so reloading it changes nothing.

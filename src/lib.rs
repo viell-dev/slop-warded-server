@@ -137,7 +137,7 @@ pub use paths::Paths;
 #[cfg(feature = "warded")]
 pub use routes::{Params, ParamsRejection, app, app_with};
 pub use server::{BoundServer, Server};
-pub use signal::{reload_on_hangup, shutdown};
+pub use signal::{reload_on_hangup, shutdown_signal};
 pub use tls::Tls;
 
 #[cfg(all(doctest, feature = "warded"))]

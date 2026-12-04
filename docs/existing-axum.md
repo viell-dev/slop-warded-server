@@ -125,7 +125,7 @@ use warded_server::{Server, Tls};
 #[tokio::main]
 async fn main() -> Result<(), warded_server::Error> {
     let app = Router::new().route("/", get(|| async { "Hello" }));
-    let tls = Tls::pem_files("fullchain.pem", "privkey.pem")?;
+    let tls = Tls::from_pem_files("fullchain.pem", "privkey.pem")?;
     let server = Server::new(tls.clone()).https(([0, 0, 0, 0], 443).into());
 
     let bound = server.bind()?;
@@ -135,13 +135,14 @@ async fn main() -> Result<(), warded_server::Error> {
     tokio::spawn(warded_server::reload_on_hangup(tls));
     bound
         .serve_until(app, async {
-            warded_server::shutdown().await;
+            warded_server::shutdown_signal().await;
             println!("stopping");
         })
         .await
 }
 ```
 
+`shutdown_signal` completes on the signals that `serve` listens for, and stops nothing by itself.
 `serve` reloads certificate files on `SIGHUP`. With `serve_until`, **`SIGHUP` ends the process**
 unless you spawn `reload_on_hangup`, as here, or handle the signal yourself and call `Tls::reload`.
 A second Ctrl+C does nothing here, either, so keep the grace period short enough.

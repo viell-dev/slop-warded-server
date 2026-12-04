@@ -112,7 +112,7 @@ async fn main() -> Result<(), Error> {
 }
 ```
 
-Use `Tls::pem_files` in place of `Tls::self_signed`, which has no files to read again.
+Use `Tls::from_pem_files` in place of `Tls::self_signed`, which has no files to read again.
 
 ## Several names
 

@@ -45,7 +45,7 @@ impl Server {
         let https: Option<SocketAddr> = parse(HTTPS_ADDR, get(HTTPS_ADDR)?, ADDRESS)?;
         let local = https.is_none_or(is_loopback);
         let tls = match (get(TLS_CERT)?, get(TLS_KEY)?) {
-            (Some(chain), Some(key)) => Tls::pem_files(chain, key)?,
+            (Some(chain), Some(key)) => Tls::from_pem_files(chain, key)?,
             (Some(_), None) => return Err(invalid(TLS_KEY, "is needed with WARDED_TLS_CERT")),
             (None, Some(_)) => return Err(invalid(TLS_CERT, "is needed with WARDED_TLS_KEY")),
             (None, None) if local => development()?,

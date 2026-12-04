@@ -67,16 +67,16 @@ async fn unusable_limits_are_reported() {
 async fn an_unusable_certificate_is_reported() {
     let authority = Authority::new();
     let missing = authority.chain().with_file_name("missing.pem");
-    let error = Tls::pem_files(&missing, authority.key()).unwrap_err();
+    let error = Tls::from_pem_files(&missing, authority.key()).unwrap_err();
     assert!(error.to_string().contains("missing.pem"), "{error}");
-    let error = Tls::pem_files(authority.chain(), &missing).unwrap_err();
+    let error = Tls::from_pem_files(authority.chain(), &missing).unwrap_err();
     assert!(error.to_string().contains("missing.pem"), "{error}");
     // A file without a certificate.
-    let error = Tls::pem_files(authority.key(), authority.key()).unwrap_err();
+    let error = Tls::from_pem_files(authority.key(), authority.key()).unwrap_err();
     assert!(error.to_string().contains("key.pem"), "{error}");
     // A key that belongs to another certificate.
     let other = Authority::new();
-    let result = Tls::pem_files(authority.chain(), other.key());
+    let result = Tls::from_pem_files(authority.chain(), other.key());
     assert!(matches!(result, Err(Error::Certificate(_))));
 }
 
