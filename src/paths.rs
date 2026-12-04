@@ -42,8 +42,8 @@ pub struct Paths {
     /// character ([RFC 3986 section
     /// 6.2.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.2)), and write the other
     /// escapes with upper-case digits: `/caf%c3%a9` is `/caf%C3%A9`. Other escapes, such as `%2F`,
-    /// stay encoded, because decoding them would change the path's meaning. A path with a `%` that
-    /// does not begin an escape is left as it is.
+    /// stay encoded, because decoding them would change the path's meaning. A segment with a `%`
+    /// that does not begin an escape keeps its escapes as they are.
     ///
     /// Default: on.
     pub percent_escapes: bool,
@@ -139,25 +139,26 @@ impl Paths {
             return None;
         }
 
-        let unescaped = if escapes {
-            fold_escapes(path)
-        } else {
-            Cow::Borrowed(path)
-        };
         // The path is `/` followed by these, joined with `/`. An empty last one is a slash at the
         // end, and other empty ones are repeated slashes.
-        let mut segments = Vec::new();
-        let mut pieces = unescaped[1..].split('/').peekable();
+        let mut segments: Vec<Cow<'_, str>> = Vec::new();
+        let mut pieces = path[1..].split('/').peekable();
         while let Some(piece) = pieces.next() {
             let last = pieces.peek().is_none();
-            match dot_segment(piece) {
+            // Each segment on its own, so that removing one cannot change how another decodes.
+            let piece = if escapes {
+                fold_escapes(piece)
+            } else {
+                Cow::Borrowed(piece)
+            };
+            match dot_segment(&piece) {
                 Some(dots) if self.dot_segments => {
                     if dots == 2 {
                         segments.pop();
                     }
                     // `/docs/..` is `/`, and `/docs/.` is `/docs/`: a directory, with its slash.
                     if last {
-                        segments.push("");
+                        segments.push(Cow::Borrowed(""));
                     }
                 }
                 _ if piece.is_empty() && !last && self.repeated_slashes => {}
@@ -165,29 +166,37 @@ impl Paths {
             }
         }
         if self.trailing_slash {
-            while segments.len() > 1 && segments.last() == Some(&"") {
+            while segments.len() > 1 && segments.last().is_some_and(|last| last.is_empty()) {
                 segments.pop();
             }
         }
-        let folded = format!("/{}", segments.join("/"));
+        let mut folded = String::with_capacity(path.len());
+        for segment in &segments {
+            folded.push('/');
+            folded.push_str(segment);
+        }
         (folded != path).then_some(folded)
     }
 }
 
-/// Decode escapes of unreserved characters, and write the others with upper-case digits.
+/// Decode escapes of unreserved characters in a segment, and write the others with upper-case
+/// digits.
 ///
-/// A `%` that does not begin an escape leaves the path as it is: decoding `/%%34%31` would make
-/// `/%41`, an escape that the client did not send.
-fn fold_escapes(path: &str) -> Cow<'_, str> {
-    let mut pieces = path.split('%');
-    let mut folded = String::with_capacity(path.len());
+/// A `%` that does not begin an escape leaves the segment as it is: decoding `%%34%31` would make
+/// `%41`, an escape that the client did not send.
+fn fold_escapes(segment: &str) -> Cow<'_, str> {
+    if !segment.contains('%') {
+        return Cow::Borrowed(segment);
+    }
+    let mut pieces = segment.split('%');
+    let mut folded = String::with_capacity(segment.len());
     folded.push_str(pieces.next().unwrap_or_default());
     for piece in pieces {
         let Some(digits) = piece
             .get(..2)
             .filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()))
         else {
-            return Cow::Borrowed(path);
+            return Cow::Borrowed(segment);
         };
         let byte = u8::from_str_radix(digits, 16).expect("two hexadecimal digits are a byte");
         if is_unreserved(byte) {
@@ -258,9 +267,9 @@ mod tests {
             (only(|p| p.percent_escapes = true), "/a%2fb%2F", "/a%2Fb%2F"),
             (only(|p| p.percent_escapes = true), "/100%25", "/100%25"),
             (only(|p| p.percent_escapes = true), "/%2541", "/%2541"),
-            // A `%` that begins no escape leaves the path alone.
+            // A `%` that begins no escape leaves its segment alone, and only that one.
             (only(|p| p.percent_escapes = true), "/%%34%31", "/%%34%31"),
-            (only(|p| p.percent_escapes = true), "/%61%", "/%61%"),
+            (only(|p| p.percent_escapes = true), "/%61%/%61", "/%61%/a"),
             (only(|p| p.percent_escapes = true), "/%61%6", "/%61%6"),
             (only(|p| p.percent_escapes = true), "/%61%g1", "/%61%g1"),
             // Dot segments resolve, also escaped, and never above the top.
@@ -304,6 +313,9 @@ mod tests {
             (Paths::default(), "/caf%C3%A9", "/caf%C3%A9"),
             (Paths::default(), "/café/", "/café"),
             (Paths::default(), "/%2e%C3%A9/..", "/"),
+            // Removing the segment with a stray `%` does not change how the others decode.
+            (Paths::default(), "/%/../%61", "/a"),
+            (Paths::default(), "/%61/%/..", "/a"),
         ];
         for &(paths, path, expected) in cases {
             assert_eq!(folded(paths, path), expected, "{paths:?} {path}");
@@ -313,8 +325,8 @@ mod tests {
         }
     }
 
-    fn every_percent_begins_an_escape(path: &str) -> bool {
-        path.split('%').skip(1).all(|piece| {
+    fn every_percent_begins_an_escape(segment: &str) -> bool {
+        segment.split('%').skip(1).all(|piece| {
             piece
                 .get(..2)
                 .is_some_and(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()))
@@ -324,7 +336,7 @@ mod tests {
     /// Every path from these pieces, checked for what each rule promises.
     #[test]
     fn folding_holds_its_promises() {
-        const PIECES: [&str; 9] = ["/", "a", ".", "%2e", "%2E", "%2f", "%61", "%", "é"];
+        const PIECES: [&str; 10] = ["/", "a", ".", "%2e", "%2f", "%61", "%", "é", "/../", "//"];
         let mut paths = vec![String::from("/")];
         let mut longer = paths.clone();
         for _ in 0..5 {
@@ -367,8 +379,14 @@ mod tests {
                         "{rules:?} {path} {once}"
                     );
                 }
-                if rules.percent_escapes && every_percent_begins_an_escape(path) {
-                    for escape in once.split('%').skip(1).map(|piece| &piece[..2]) {
+                if rules.percent_escapes {
+                    // In segments whose every `%` begins an escape, only escapes of reserved
+                    // characters remain, with upper-case digits.
+                    let escapes = once[1..]
+                        .split('/')
+                        .filter(|segment| every_percent_begins_an_escape(segment))
+                        .flat_map(|segment| segment.split('%').skip(1).map(|piece| &piece[..2]));
+                    for escape in escapes {
                         let byte = u8::from_str_radix(escape, 16).unwrap();
                         assert!(
                             escape == escape.to_ascii_uppercase() && !is_unreserved(byte),

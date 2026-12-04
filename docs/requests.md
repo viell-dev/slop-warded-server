@@ -145,7 +145,8 @@ query stays as it was sent.
 Routes, handlers and `Params` all see the folded path, so declare routes with it: a route for
 `/notes/` is never selected while the trailing-slash rule is on. Middleware that you add to the
 router that `app` returns sees the path as the client sent it, and so do the logs of
-[`DefaultMiddleware`](./middleware.md).
+[`DefaultMiddleware`](./middleware.md). A [single-page app](./single-page-app.md) folds nothing,
+because its API is an Axum application with paths of its own.
 
 Each rule is a field of
 [`Paths`](https://viell-dev.github.io/slop-warded-server/api/warded_server/struct.Paths.html). Turn

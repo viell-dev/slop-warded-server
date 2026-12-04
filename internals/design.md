@@ -211,7 +211,11 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
 - **In `app`, not in `Server`.** A project's own tests send requests to the router that `app`
   returns, so they see what the server would serve. An existing Axum application served without
   Warded keeps its paths, which may have routes that end in `/`. Middleware on that router sees the
-  path as sent, so `DefaultMiddleware` logs what the client asked for.
+  path as sent, so `DefaultMiddleware` logs what the client asked for. `SinglePageApp` folds
+  nothing, for the same reason: its API is such an Axum application.
+- **Escapes are decided for each segment.** A segment with a `%` that begins no escape keeps its
+  escapes, so removing it as a dot segment's parent cannot change how another segment decodes, and
+  folding a folded path changes nothing, also when an `app` is nested in another's route.
 - **Rewritten, not redirected.** Every method behaves alike, an API client that follows no
   redirects still gets its answer, and a location built from the request's path cannot lead to
   another host (`//example.com` or `/\example.com`, see router PR
@@ -226,8 +230,9 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
   `/a//../b` is `/b`, as Go's `path.Clean` makes it. Routes of Express, ASP.NET Core and Rails
   match with or without a slash at the end. Letter case and `\` are left alone: nginx, Apache and
   Go keep both.
-- **A malformed `%` leaves the escapes alone**, since decoding around it could make an escape that
-  the client did not send, such as `%41` from `%%34%31`, which a destination would decode again.
+- **A malformed `%` leaves its segment's escapes alone**, since decoding around it could make an
+  escape that the client did not send, such as `%41` from `%%34%31`, which a destination would
+  decode again.
 
 ## Choices that are easy to undo by accident
 

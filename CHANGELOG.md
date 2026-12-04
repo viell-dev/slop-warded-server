@@ -15,8 +15,8 @@ Schema HTTP and Warded against each other, and Warded's release candidate.
   `Paths::exact()`. Letter case, escapes such as `%2F` and the query are never changed. Routes
   declared with a slash at the end, as in `exact_path("/notes/")`, are no longer selected unless the
   trailing-slash rule is off. Middleware on the router that `app` returns, and the logs of
-  `DefaultMiddleware`, still see the path as it was sent. In a `SinglePageApp`, a path with a dot
-  segment below `/assets` is resolved before the assets are looked up
+  `DefaultMiddleware`, still see the path as it was sent. `SinglePageApp` keeps every path as it
+  was sent, since its API is an Axum application with paths of its own
   ([#47](https://github.com/viell-dev/slop-warded-server/issues/47)).
 - **Responses that do not have their declared `Content-Length` fail** on every protocol, as
   responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset

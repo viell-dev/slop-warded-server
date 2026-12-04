@@ -270,7 +270,10 @@ fn build() -> tempfile::TempDir {
 }
 
 fn single_page_app(dist: &Path) -> axum::Router {
-    let api = axum::Router::new().route("/api/hello", axum_get(|| async { Json("hello") }));
+    let api = axum::Router::new()
+        .route("/api/hello", axum_get(|| async { Json("hello") }))
+        // The API's paths are its own: a single-page app does not fold them.
+        .route("/api/slash/", axum_get(|| async { Json("slash") }));
     SinglePageApp::new(dist).api("/api", api).into_router()
 }
 
@@ -352,6 +355,15 @@ async fn a_single_page_app_answers_each_kind_of_request() {
             false,
             "\"hello\"",
         ),
+        (
+            "/api/slash/",
+            "application/json",
+            200,
+            None,
+            false,
+            "\"slash\"",
+        ),
+        ("/api/slash", "application/json", 404, None, false, ""),
         // A mistake in the app's requests must not look like a page.
         ("/api/unknown", "application/json", 404, None, false, ""),
         ("/api", BROWSER, 404, None, false, ""),
@@ -371,12 +383,7 @@ async fn a_single_page_app_answers_each_kind_of_request() {
         cases.push((path, "*/*", 404, Some("no-cache"), true, ""));
     }
     for path in &assets {
-        // `into_router` resolves dot segments before its routes, which takes these to the top.
-        if path.starts_with("/assets/../") || path.starts_with("/assets/%2e%2e/") {
-            cases.push((path, "*/*", 404, Some("no-cache"), true, ""));
-        } else {
-            cases.push((path, "*/*", 404, None, false, ""));
-        }
+        cases.push((path, "*/*", 404, None, false, ""));
     }
     for version in VERSIONS {
         let mut client = Client::connect(version, running.https, &authority)
