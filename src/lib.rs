@@ -14,7 +14,8 @@
 //! ```
 //!
 //! With the `warded` feature, which is on by default, `app` makes one of
-//! [Warded](https://docs.rs/warded) routes.
+//! [Warded](https://docs.rs/warded) routes, and folds spellings of a path that mean the same, such
+//! as `/notes/` and `/notes`, into one before the routes see it.
 //!
 //! # Guides
 //!
@@ -63,7 +64,7 @@
 //! - `logging`: `init_logging`.
 //! - `middleware`: `DefaultMiddleware`.
 //! - `self-signed`: `Tls::self_signed`, for development.
-//! - `warded`: `app`, `Params` and the security context.
+//! - `warded`: `app`, `Params`, `Paths` and the security context.
 //!
 // The helpers' links lead to the features where a feature removes them.
 #![cfg_attr(feature = "logging", doc = "[`init_logging`]: crate::init_logging")]
@@ -107,6 +108,8 @@ mod listener;
 mod logging;
 #[cfg(feature = "middleware")]
 mod middleware;
+#[cfg(feature = "warded")]
+mod paths;
 mod redirect;
 #[cfg(feature = "warded")]
 mod routes;
@@ -130,7 +133,9 @@ pub use logging::init_logging;
 #[cfg(feature = "middleware")]
 pub use middleware::DefaultMiddleware;
 #[cfg(feature = "warded")]
-pub use routes::{Params, ParamsRejection, app};
+pub use paths::Paths;
+#[cfg(feature = "warded")]
+pub use routes::{Params, ParamsRejection, app, app_with};
 pub use server::{BoundServer, Server};
 pub use signal::{reload_on_hangup, shutdown};
 pub use tls::Tls;

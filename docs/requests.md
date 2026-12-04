@@ -70,9 +70,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("HEAD", "/orders", StatusCode::OK, ""),
         ("POST", "/orders", StatusCode::CREATED, "created tea"),
         ("GET", "/orders/7", StatusCode::OK, "order 7"),
+        // Another spelling of the same path.
+        ("GET", "/orders/", StatusCode::OK, "all orders"),
         // No route has these conditions.
         ("DELETE", "/orders/7", StatusCode::NOT_FOUND, ""),
-        ("GET", "/orders/", StatusCode::NOT_FOUND, ""),
+        ("GET", "/Orders", StatusCode::NOT_FOUND, ""),
     ] {
         let request = Request::builder()
             .method(method)
@@ -95,9 +97,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
   final. Put a fixed path above any pattern that would also match it.
 - **`get()` does not include HEAD.** Write `get().or(head())` where clients should be able to ask
   for the head alone; Axum then leaves out the body.
-- **Paths are exact.** `/orders` and `/orders/` are different, and `path` fails when the pattern is
-  wrong, so definition errors appear at start. Captures are written `{id}` and need `path`;
-  `exact_path("/orders/{id}")` and `path("/orders/:id")` are literal text that nobody asks for.
+- **Paths are exact, once folded.** `app` lets `/orders/` reach `/orders`, as [spellings of a
+  path](#spellings-of-a-path) explains, but `/Orders` is another path. `path` fails when the
+  pattern is wrong, so definition errors appear at start. Captures are written `{id}` and need
+  `path`; `exact_path("/orders/{id}")` and `path("/orders/:id")` are literal text that nobody asks
+  for.
 - **Nothing selected is a 404.** For 405 responses, let an Axum method router handle the methods:
   `.route(exact_path("/orders"), axum::routing::get(list_orders).post(create_order))`.
 
@@ -119,6 +123,73 @@ capture, and decodes the values. If the names differ, every request gets a 400.
 
 `get` and `post` are conditions in `warded::matchers` and functions in `axum::routing`. Where you
 need both, import one under another name, or write `axum::routing::get`.
+
+## Spellings of a path
+
+Warded compares paths exactly, as the client sent them. Before the routes see a request,
+`warded_server::app` folds spellings of a path that mean the same into one, as web servers commonly
+do, so a route for `/notes` also answers these:
+
+| Rule               | Sent             | Seen       |
+| ------------------ | ---------------- | ---------- |
+| `percent_escapes`  | `/%6Eotes`       | `/notes`   |
+| `dot_segments`     | `/docs/../notes` | `/notes`   |
+| `repeated_slashes` | `//notes`        | `/notes`   |
+| `trailing_slash`   | `/notes/`        | `/notes`   |
+
+Escapes of letters, digits, `-`, `.`, `_` and `~` are decoded, and other escapes keep their
+meaning: `%2F` stays an escaped slash inside one segment. A `..` at the top is dropped, as browsers
+do. Letter case is never changed, because `/Notes` and `/notes` can name different things. The
+query stays as it was sent.
+
+Routes, handlers and `Params` all see the folded path, so declare routes with it: a route for
+`/notes/` is never selected while the trailing-slash rule is on. Middleware that you add to the
+router that `app` returns sees the path as the client sent it, and so do the logs of
+[`DefaultMiddleware`](./middleware.md).
+
+Each rule is a field of
+[`Paths`](https://viell-dev.github.io/slop-warded-server/api/warded_server/struct.Paths.html). Turn
+one off and pass the rules to `app_with`, or pass `Paths::exact()` for none:
+
+```rust
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+    routing::any,
+};
+use tower::ServiceExt;
+use warded_server::{
+    Paths,
+    warded::{
+        Matcher, Router,
+        matchers::{exact_path, get},
+    },
+};
+
+async fn status(app: axum::Router, uri: &str) -> Result<StatusCode, Box<dyn std::error::Error>> {
+    let request = Request::builder().uri(uri).body(Body::empty())?;
+    Ok(app.oneshot(request).await?.status())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let routes = || Router::new().route(get().and(exact_path("/notes")), any(|| async { "notes" }));
+
+    let app = warded_server::app(routes());
+    for uri in ["/notes", "/notes/", "//notes", "/%6Eotes", "/docs/../notes"] {
+        assert_eq!(status(app.clone(), uri).await?, StatusCode::OK, "{uri}");
+    }
+    assert_eq!(status(app, "/Notes").await?, StatusCode::NOT_FOUND);
+
+    // Everything but the slash at the end.
+    let mut paths = Paths::default();
+    paths.trailing_slash = false;
+    let app = warded_server::app_with(routes(), paths);
+    assert_eq!(status(app.clone(), "//notes").await?, StatusCode::OK);
+    assert_eq!(status(app, "/notes/").await?, StatusCode::NOT_FOUND);
+    Ok(())
+}
+```
 
 ## What a request carries
 

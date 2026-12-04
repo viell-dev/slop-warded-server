@@ -24,7 +24,7 @@ use warded::{
     Matcher, Router, TransportSecurity,
     matchers::{exact_path, get as get_matcher, path, secured, unsecure, version},
 };
-use warded_server::{Params, app};
+use warded_server::{Params, Paths, app, app_with};
 
 #[derive(Deserialize)]
 struct Order {
@@ -143,6 +143,91 @@ async fn a_refused_capture_is_named() {
     let response = client.get("/orders/forty-two").await.unwrap();
     let body = text(response).await.unwrap();
     assert_eq!(body, "invalid path: id: invalid digit found in string\n");
+}
+
+/// Routes that answer with the path and query they see, and middleware that adds the path that it
+/// sees in a field.
+fn folding_app(paths: Paths) -> axum::Router {
+    let seen = |route: &'static str| {
+        any(move |uri: axum::http::Uri| async move {
+            format!("{route} {}", uri.path_and_query().unwrap())
+        })
+    };
+    let routes = Router::new()
+        .route(exact_path("/notes"), seen("notes"))
+        .route(exact_path("/notes/"), seen("notes/"))
+        .route(
+            path("/orders/{id}").unwrap(),
+            any(|Params(order): Params<Order>| async move { format!("order {}", order.id) }),
+        )
+        .fallback(seen("none"));
+    let sent = axum::middleware::from_fn(|request: Request, next: axum::middleware::Next| {
+        let sent = HeaderValue::from_str(request.uri().path()).unwrap();
+        async move {
+            let mut response = next.run(request).await;
+            response.headers_mut().insert("sent", sent);
+            response
+        }
+    });
+    app_with(routes, paths).layer(sent)
+}
+
+#[tokio::test]
+async fn paths_are_folded_before_the_routes_on_every_protocol() {
+    let authority = Authority::new();
+    let folded = Running::start(common::server(&authority), folding_app(Paths::default()));
+    let exact = Running::start(common::server(&authority), folding_app(Paths::exact()));
+    for version in VERSIONS {
+        let mut client = Client::connect(version, folded.https, &authority)
+            .await
+            .unwrap();
+        for (sent, expected) in [
+            ("/notes", "notes /notes"),
+            ("/notes/", "notes /notes"),
+            ("/notes//", "notes /notes"),
+            ("//notes", "notes /notes"),
+            ("/%6Eotes", "notes /notes"),
+            ("/docs/../notes", "notes /notes"),
+            ("/docs/%2E%2e/notes/.", "notes /notes"),
+            ("/../notes", "notes /notes"),
+            ("/notes/?q=a//b&r=%2e", "notes /notes?q=a//b&r=%2e"),
+            ("/orders/%34%32/", "order 42"),
+            ("//orders//7", "order 7"),
+            // Not the same path: letter case, an escaped slash, and other escapes.
+            ("/Notes/", "none /Notes"),
+            ("/notes%2f", "none /notes%2F"),
+            ("/caf%c3%a9/", "none /caf%C3%A9"),
+            ("/", "none /"),
+        ] {
+            let response = client.get(sent).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{version:?} {sent}");
+            // Middleware on the router that `app_with` returns sees what the client sent.
+            assert_eq!(response.headers()["sent"], sent.split('?').next().unwrap());
+            assert_eq!(
+                text(response).await.unwrap(),
+                expected,
+                "{version:?} {sent}"
+            );
+        }
+
+        let mut client = Client::connect(version, exact.https, &authority)
+            .await
+            .unwrap();
+        for (sent, expected) in [
+            ("/notes", "notes /notes"),
+            ("/notes/", "notes/ /notes/"),
+            ("/notes//", "none /notes//"),
+            ("/%6Eotes", "none /%6Eotes"),
+            ("/docs/../notes", "none /docs/../notes"),
+        ] {
+            let response = client.get(sent).await.unwrap();
+            assert_eq!(
+                text(response).await.unwrap(),
+                expected,
+                "{version:?} {sent}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

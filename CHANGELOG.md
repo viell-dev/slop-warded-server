@@ -4,9 +4,20 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
 
 ## Unreleased
 
-Fixes for requests and responses that differed between the protocols, found by the request-head
-suite that tests Effect Schema HTTP and Warded against each other, and Warded's release candidate.
+Paths that differ only in their spelling reach the same route. Also fixes for requests and
+responses that differed between the protocols, found by the request-head suite that tests Effect
+Schema HTTP and Warded against each other, and Warded's release candidate.
 
+- **`app` folds spellings of a path into one** before the routes see it, as web servers commonly
+  do: `/notes/`, `//notes`, `/%6Eotes` and `/docs/../notes` reach a route for `/notes`. Each rule
+  of the new `Paths` (`percent_escapes`, `dot_segments`, `repeated_slashes` and `trailing_slash`) is
+  on by default; turn rules off with the new `app_with`, or keep every path as it was sent with
+  `Paths::exact()`. Letter case, escapes such as `%2F` and the query are never changed. Routes
+  declared with a slash at the end, as in `exact_path("/notes/")`, are no longer selected unless the
+  trailing-slash rule is off. Middleware on the router that `app` returns, and the logs of
+  `DefaultMiddleware`, still see the path as it was sent. In a `SinglePageApp`, a path with a dot
+  segment below `/assets` is resolved before the assets are looked up
+  ([#47](https://github.com/viell-dev/slop-warded-server/issues/47)).
 - **Responses that do not have their declared `Content-Length` fail** on every protocol, as
   responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset
   the stream. HTTP/2 sent the part as a complete response, and HTTP/1.1 cut off what was longer

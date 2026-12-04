@@ -75,7 +75,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Restart the server and open `http://127.0.0.1:3000/health`. It should say `OK`.
-`get().and(exact_path("/health"))` requires both the GET method and the exact path.
+`get().and(exact_path("/health"))` requires both the GET method and the path `/health`, which
+`warded_server::app` also lets `/health/` reach ([spellings of a path](./requests.md#spellings-of-a-path)).
 `any(health)` connects the handler to Warded, which already checks the method.
 
 ## Add data or a form

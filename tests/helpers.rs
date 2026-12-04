@@ -18,7 +18,7 @@ use warded::{
     Matcher, Router,
     matchers::{exact_path, get as get_matcher, head, path},
 };
-use warded_server::{DefaultMiddleware, SinglePageApp, StaticFiles, app};
+use warded_server::{DefaultMiddleware, Paths, SinglePageApp, StaticFiles, app, app_with};
 
 const PAGE: &str = "<!doctype html><title>A page</title><p>Hello, hello, hello, hello</p>";
 
@@ -176,8 +176,27 @@ async fn static_files_are_served_and_stay_in_their_directory() {
             files.not_found(missing_with_200.into_service()),
         )
         .fallback(not_found.into_service());
-    let running = Running::start(common::server(&authority), app(routes));
+    // Paths as the client sent them, so that what keeps the escapes out is the files' own check.
+    let running = Running::start(
+        common::server(&authority),
+        app_with(routes.clone(), Paths::exact()),
+    );
+    // With the default rules, dot segments are gone before the routes, and the rest stay out.
+    let folded = Running::start(common::server(&authority), app(routes));
     for version in VERSIONS {
+        let mut client = Client::connect(version, folded.https, &authority)
+            .await
+            .unwrap();
+        for path in escapes("/static") {
+            let response = client.get(&path).await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "{version:?} {path}"
+            );
+            assert_eq!(text(response).await.unwrap(), MISSING, "{version:?} {path}");
+        }
+
         let mut client = Client::connect(version, running.https, &authority)
             .await
             .unwrap();
@@ -352,7 +371,12 @@ async fn a_single_page_app_answers_each_kind_of_request() {
         cases.push((path, "*/*", 404, Some("no-cache"), true, ""));
     }
     for path in &assets {
-        cases.push((path, "*/*", 404, None, false, ""));
+        // `into_router` resolves dot segments before its routes, which takes these to the top.
+        if path.starts_with("/assets/../") || path.starts_with("/assets/%2e%2e/") {
+            cases.push((path, "*/*", 404, Some("no-cache"), true, ""));
+        } else {
+            cases.push((path, "*/*", 404, None, false, ""));
+        }
     }
     for version in VERSIONS {
         let mut client = Client::connect(version, running.https, &authority)

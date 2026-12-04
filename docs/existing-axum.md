@@ -105,7 +105,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 The fallback keeps all of the application's own behavior, so you can move routes over one at a time,
-or never.
+or never. One thing changes: `app` [folds spellings of a path](./requests.md#spellings-of-a-path),
+such as `/about/` into `/about`, before the routes, and the application behind them sees the folded
+path. If it has routes that end in a slash, use `warded_server::app_with(routes,
+Paths::exact())` to keep every path as it was sent.
 
 ## Decide when to stop
 
