@@ -4,7 +4,8 @@
 //! infallible Tower service is one:
 //!
 //! ```no_run
-//! use warded_server::{Server, axum::{Router, routing::get}};
+//! use axum::{Router, routing::get};
+//! use warded_server::Server;
 //!
 //! #[tokio::main]
 //! async fn main() -> Result<(), warded_server::Error> {
@@ -63,8 +64,20 @@
 //!   [known weaknesses](https://viell-dev.github.io/slop-warded-server/limits.html#http-3).
 //! - `logging`: `init_logging`.
 //! - `middleware`: `DefaultMiddleware`.
-//! - `self-signed`: `Tls::self_signed`, for development.
-//! - `warded`: `app`, `Params`, `Paths` and the security context.
+//! - `self-signed`: `Tls::self_signed`, and the certificate that `Server::from_env` generates, for
+//!   development.
+//! - `warded`: `app`, `app_with`, `Params`, `Paths` and the security context.
+//!
+//! # Re-exports
+//!
+//! With the `warded` feature, `warded_server::warded` is the Warded that the server tells about
+//! the connection. Import Warded from there: a dependency on another version would be a separate
+//! library to Rust, whose `secured()` condition does not see what the server knows.
+//!
+//! `warded_server::axum` is the Axum 0.8 that the server is built with, so that its types can be
+//! named. It carries only the Axum features that this crate's own dependency enables, which
+//! leaves out most of them, such as `json`, `query`, `form` and `ws`. Depend on `axum` 0.8
+//! yourself, as the guides do; Cargo then builds one Axum with the features of both.
 //!
 // The helpers' links lead to the features where a feature removes them.
 #![cfg_attr(feature = "logging", doc = "[`init_logging`]: crate::init_logging")]

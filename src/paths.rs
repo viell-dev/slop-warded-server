@@ -38,13 +38,14 @@ use std::borrow::Cow;
 /// rules to [`app_with`](crate::app_with):
 ///
 /// ```
-/// use warded_server::{Paths, axum::routing::any, warded::{Router, matchers::exact_path}};
+/// use axum::routing::any;
+/// use warded_server::{Paths, warded::{Router, matchers::exact_path}};
 ///
 /// let routes = Router::new().route(exact_path("/notes/"), any(|| async { "notes" }));
 /// let mut paths = Paths::default();
 /// paths.trim_trailing_slash = false;
 /// let app = warded_server::app_with(routes, paths);
-/// # let _: warded_server::axum::Router = app;
+/// # let _: axum::Router = app;
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

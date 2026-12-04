@@ -36,7 +36,10 @@ done
 cargo test --locked
 # The documentation site's Rust examples, and the check that every page's are run.
 cargo test --package warded-server-docs --locked
-cargo test --no-default-features --doc --locked
+# Each feature alone, so that no API example needs a feature that its item does not.
+for features in "" files http3 logging middleware self-signed warded; do
+    cargo test --no-default-features --features "$features" --doc --locked
+done
 export RUSTDOCFLAGS="-D warnings"
 cargo doc --no-deps --locked
 cargo doc --no-default-features --no-deps --locked

@@ -34,10 +34,12 @@ type Panic = Box<dyn Any + Send + 'static>;
 /// with `any(handler)`, so that the response to HEAD has the head of the compressed response to
 /// GET. For another choice or order of layers, use them yourself.
 ///
-/// ```
+// The example uses Warded routes, so it only runs with them.
+#[cfg_attr(feature = "warded", doc = "```")]
+#[cfg_attr(not(feature = "warded"), doc = "```ignore")]
+/// use axum::{handler::HandlerWithoutStateExt, http::StatusCode};
 /// use warded_server::{
 ///     DefaultMiddleware,
-///     axum::{handler::HandlerWithoutStateExt, http::StatusCode},
 ///     warded::{Router, matchers::exact_path},
 /// };
 ///
@@ -48,7 +50,7 @@ type Panic = Box<dyn Any + Send + 'static>;
 /// let routes = Router::new().route(exact_path("/"), home.into_service());
 /// let app = warded_server::app(routes)
 ///     .layer(DefaultMiddleware::new().on_panic(|_| StatusCode::SERVICE_UNAVAILABLE));
-/// # let _: warded_server::axum::Router = app;
+/// # let _: axum::Router = app;
 /// ```
 #[derive(Clone)]
 #[must_use = "middleware does nothing until it is a layer"]

@@ -22,7 +22,8 @@ use warded::{Captures, DispatchError, MatchError};
 /// middleware that should also see unmatched requests. They see the path as the client sent it.
 ///
 /// ```
-/// use warded_server::{axum::{Router, routing::any}, warded::{self, Matcher, matchers}};
+/// use axum::{Router, routing::any};
+/// use warded_server::warded::{self, Matcher, matchers};
 ///
 /// async fn home() -> &'static str {
 ///     "Hello"
@@ -47,12 +48,13 @@ where
 /// [`app`] with other rules for folding paths, such as [`Paths::exact`] for none.
 ///
 /// ```
-/// use warded_server::{Paths, axum::routing::any, warded::{Router, matchers::exact_path}};
+/// use axum::routing::any;
+/// use warded_server::{Paths, warded::{Router, matchers::exact_path}};
 ///
 /// // Only this spelling reaches the route.
 /// let routes = Router::new().route(exact_path("/notes/"), any(|| async { "notes" }));
 /// let app = warded_server::app_with(routes, Paths::exact());
-/// # let _: warded_server::axum::Router = app;
+/// # let _: axum::Router = app;
 /// ```
 pub fn app_with<R>(routes: R, paths: Paths) -> axum::Router
 where
@@ -90,10 +92,10 @@ async fn respond(error: DispatchError<Infallible>) -> StatusCode {
 /// response, and the reason is logged at the `debug` level.
 ///
 /// ```
+/// use axum::routing::any;
 /// use serde::Deserialize;
 /// use warded_server::{
 ///     Params,
-///     axum::routing::any,
 ///     warded::{Router, matchers::path},
 /// };
 ///
