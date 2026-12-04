@@ -10,9 +10,10 @@ Schema HTTP and Warded against each other, and Warded's release candidate.
 
 - **`app` folds spellings of a path into one** before the routes see it, as web servers commonly
   do: `/notes/`, `//notes`, `/%6Eotes` and `/docs/../notes` reach a route for `/notes`. Each rule
-  of the new `Paths` (`percent_escapes`, `dot_segments`, `repeated_slashes` and `trailing_slash`) is
-  on by default; turn rules off with the new `app_with`, or keep every path as it was sent with
-  `Paths::exact()`. Letter case, escapes such as `%2F` and the query are never changed. Routes
+  of the new `Paths` (`decode_unreserved`, `resolve_dot_segments`, `merge_slashes` and
+  `trim_trailing_slash`) is on by default; turn rules off with the new `app_with`, or keep every
+  path as it was sent with `Paths::exact()`. Letter case and the query are never changed, and
+  escapes of other characters, such as `%2F`, keep their meaning. Routes
   declared with a slash at the end, as in `exact_path("/notes/")`, are no longer selected unless the
   trailing-slash rule is off. Middleware on the router that `app` returns, and the logs of
   `DefaultMiddleware`, still see the path as it was sent. `SinglePageApp` keeps every path as it

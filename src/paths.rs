@@ -7,17 +7,17 @@ use std::borrow::Cow;
 /// it.
 ///
 /// Warded compares paths exactly, as the client sent them, so a route for `/notes` does not answer
-/// `/notes/`. Web servers commonly accept such spellings, and so does `app`, with every rule here on
+/// `/notes/`. Web servers commonly accept such spellings, and so does `app`, with each rule below on
 /// by default. Routes, handlers and extractors such as [`Params`](crate::Params) all see the folded
 /// path; middleware on the router that `app` returns sees the path as the client sent it. The query
 /// is never changed.
 ///
-/// | Rule                 | Sent              | Seen        |
-/// | -------------------- | ----------------- | ----------- |
-/// | `percent_escapes`    | `/%61bout`        | `/about`    |
-/// | `dot_segments`       | `/docs/../about`  | `/about`    |
-/// | `repeated_slashes`   | `/notes//1`       | `/notes/1`  |
-/// | `trailing_slash`     | `/notes/`         | `/notes`    |
+/// | Rule                   | Sent             | Seen       |
+/// | ---------------------- | ---------------- | ---------- |
+/// | `decode_unreserved`    | `/%61bout`       | `/about`   |
+/// | `resolve_dot_segments` | `/docs/../about` | `/about`   |
+/// | `merge_slashes`        | `/notes//1`      | `/notes/1` |
+/// | `trim_trailing_slash`  | `/notes/`        | `/notes`   |
 ///
 /// They apply in that order, so `/notes/%2E/` is `/notes`. Letter case is never changed, because
 /// paths are case-sensitive, and a `\` stays a `\`. Declare routes with the folded spelling: under
@@ -31,11 +31,11 @@ use std::borrow::Cow;
 ///
 /// let routes = Router::new().route(exact_path("/notes/"), any(|| async { "notes" }));
 /// let mut paths = Paths::default();
-/// paths.trailing_slash = false;
+/// paths.trim_trailing_slash = false;
 /// let app = warded_server::app_with(routes, paths);
 /// # let _: warded_server::axum::Router = app;
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Paths {
     /// Decode escapes of letters, digits, `-`, `.`, `_` and `~`, which mean the same as the
@@ -46,32 +46,33 @@ pub struct Paths {
     /// that does not begin an escape keeps its escapes as they are.
     ///
     /// Default: on.
-    pub percent_escapes: bool,
+    pub decode_unreserved: bool,
     /// Resolve `.` and `..` segments, also escaped ones such as `%2e%2e`, as browsers do before
     /// they send a request ([RFC 3986 section
     /// 5.2.4](https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4)). A `..` at the top is
     /// dropped: `/../about` is `/about`.
     ///
     /// Default: on.
-    pub dot_segments: bool,
+    pub resolve_dot_segments: bool,
     /// Merge slashes that follow each other into one, anywhere in the path.
     ///
     /// Default: on.
-    pub repeated_slashes: bool,
+    pub merge_slashes: bool,
     /// Remove slashes at the end of a path, other than the path `/` itself.
     ///
     /// Default: on.
-    pub trailing_slash: bool,
+    pub trim_trailing_slash: bool,
 }
 
 impl Default for Paths {
-    /// Every rule on.
+    /// The four rules above, on. A rule that a later 0.1 release adds starts off, so that an
+    /// update does not change which route answers a request.
     fn default() -> Self {
         Self {
-            percent_escapes: true,
-            dot_segments: true,
-            repeated_slashes: true,
-            trailing_slash: true,
+            decode_unreserved: true,
+            resolve_dot_segments: true,
+            merge_slashes: true,
+            trim_trailing_slash: true,
         }
     }
 }
@@ -81,15 +82,15 @@ impl Paths {
     #[must_use]
     pub const fn exact() -> Self {
         Self {
-            percent_escapes: false,
-            dot_segments: false,
-            repeated_slashes: false,
-            trailing_slash: false,
+            decode_unreserved: false,
+            resolve_dot_segments: false,
+            merge_slashes: false,
+            trim_trailing_slash: false,
         }
     }
 
     /// The request with its path folded.
-    pub(crate) fn fold_request<B>(self, mut request: Request<B>) -> Request<B> {
+    pub(crate) fn fold_request<B>(&self, mut request: Request<B>) -> Request<B> {
         if let Some(folded) = self.fold_uri(request.uri()) {
             tracing::debug!(
                 sent = request.uri().path(),
@@ -102,7 +103,7 @@ impl Paths {
     }
 
     /// The URI with its path folded, or `None` when the rules change nothing.
-    fn fold_uri(self, uri: &Uri) -> Option<Uri> {
+    fn fold_uri(&self, uri: &Uri) -> Option<Uri> {
         let path = uri.path();
         // `*` of OPTIONS and the authority of CONNECT are no paths.
         if !path.starts_with('/') {
@@ -129,12 +130,12 @@ impl Paths {
     }
 
     /// The path with the rules applied, or `None` when they change nothing.
-    fn fold(self, path: &str) -> Option<String> {
-        let escapes = self.percent_escapes && path.contains('%');
+    fn fold(&self, path: &str) -> Option<String> {
+        let escapes = self.decode_unreserved && path.contains('%');
         // A dot segment begins with `.` or an escaped one, right after a slash.
-        let dots = self.dot_segments && (path.contains("/.") || path.contains("/%"));
-        let repeated = self.repeated_slashes && path.contains("//");
-        let trailing = self.trailing_slash && path.len() > 1 && path.ends_with('/');
+        let dots = self.resolve_dot_segments && (path.contains("/.") || path.contains("/%"));
+        let repeated = self.merge_slashes && path.contains("//");
+        let trailing = self.trim_trailing_slash && path.len() > 1 && path.ends_with('/');
         if !(escapes || dots || repeated || trailing) {
             return None;
         }
@@ -152,7 +153,7 @@ impl Paths {
                 Cow::Borrowed(piece)
             };
             match dot_segment(&piece) {
-                Some(dots) if self.dot_segments => {
+                Some(dots) if self.resolve_dot_segments => {
                     if dots == 2 {
                         segments.pop();
                     }
@@ -161,11 +162,11 @@ impl Paths {
                         segments.push(Cow::Borrowed(""));
                     }
                 }
-                _ if piece.is_empty() && !last && self.repeated_slashes => {}
+                _ if piece.is_empty() && !last && self.merge_slashes => {}
                 _ => segments.push(piece),
             }
         }
-        if self.trailing_slash {
+        if self.trim_trailing_slash {
             while segments.len() > 1 && segments.last().is_some_and(|last| last.is_empty()) {
                 segments.pop();
             }
@@ -240,7 +241,7 @@ fn dot_segment(piece: &str) -> Option<usize> {
 mod tests {
     use super::*;
 
-    fn folded(paths: Paths, path: &str) -> String {
+    fn folded(paths: &Paths, path: &str) -> String {
         paths.fold(path).unwrap_or_else(|| path.to_owned())
     }
 
@@ -253,56 +254,80 @@ mod tests {
         };
         let cases: &[(Paths, &str, &str)] = &[
             // Unreserved characters are decoded, other escapes are upper-cased.
-            (only(|p| p.percent_escapes = true), "/%61bout", "/about"),
+            (only(|p| p.decode_unreserved = true), "/%61bout", "/about"),
             (
-                only(|p| p.percent_escapes = true),
+                only(|p| p.decode_unreserved = true),
                 "/%7Euser/%2d%2E%5f",
                 "/~user/-._",
             ),
             (
-                only(|p| p.percent_escapes = true),
+                only(|p| p.decode_unreserved = true),
                 "/caf%c3%a9",
                 "/caf%C3%A9",
             ),
-            (only(|p| p.percent_escapes = true), "/a%2fb%2F", "/a%2Fb%2F"),
-            (only(|p| p.percent_escapes = true), "/100%25", "/100%25"),
-            (only(|p| p.percent_escapes = true), "/%2541", "/%2541"),
-            // A `%` that begins no escape leaves its segment alone, and only that one.
-            (only(|p| p.percent_escapes = true), "/%%34%31", "/%%34%31"),
-            (only(|p| p.percent_escapes = true), "/%61%/%61", "/%61%/a"),
-            (only(|p| p.percent_escapes = true), "/%61%6", "/%61%6"),
-            (only(|p| p.percent_escapes = true), "/%61%g1", "/%61%g1"),
-            // Dot segments resolve, also escaped, and never above the top.
-            (only(|p| p.dot_segments = true), "/a/./b", "/a/b"),
-            (only(|p| p.dot_segments = true), "/a/x/../b", "/a/b"),
-            (only(|p| p.dot_segments = true), "/a/%2e%2E/b", "/b"),
-            (only(|p| p.dot_segments = true), "/a/.%2e/b", "/b"),
-            (only(|p| p.dot_segments = true), "/../../b", "/b"),
-            (only(|p| p.dot_segments = true), "/a/..", "/"),
-            (only(|p| p.dot_segments = true), "/a/b/.", "/a/b/"),
-            (only(|p| p.dot_segments = true), "/..", "/"),
-            (only(|p| p.dot_segments = true), "/.", "/"),
-            (only(|p| p.dot_segments = true), "/a//../b", "/a/b"),
-            // Not dot segments.
-            (only(|p| p.dot_segments = true), "/a/.../b", "/a/.../b"),
-            (only(|p| p.dot_segments = true), "/a/.b/..c", "/a/.b/..c"),
-            (only(|p| p.dot_segments = true), "/a/..;/b", "/a/..;/b"),
             (
-                only(|p| p.dot_segments = true),
+                only(|p| p.decode_unreserved = true),
+                "/a%2fb%2F",
+                "/a%2Fb%2F",
+            ),
+            (only(|p| p.decode_unreserved = true), "/100%25", "/100%25"),
+            (only(|p| p.decode_unreserved = true), "/%2541", "/%2541"),
+            // A `%` that begins no escape leaves its segment alone, and only that one.
+            (only(|p| p.decode_unreserved = true), "/%%34%31", "/%%34%31"),
+            (only(|p| p.decode_unreserved = true), "/%61%/%61", "/%61%/a"),
+            (only(|p| p.decode_unreserved = true), "/%61%6", "/%61%6"),
+            (only(|p| p.decode_unreserved = true), "/%61%g1", "/%61%g1"),
+            // Dot segments resolve, also escaped, and never above the top.
+            (only(|p| p.resolve_dot_segments = true), "/a/./b", "/a/b"),
+            (only(|p| p.resolve_dot_segments = true), "/a/x/../b", "/a/b"),
+            (only(|p| p.resolve_dot_segments = true), "/a/%2e%2E/b", "/b"),
+            (only(|p| p.resolve_dot_segments = true), "/a/.%2e/b", "/b"),
+            (only(|p| p.resolve_dot_segments = true), "/../../b", "/b"),
+            (only(|p| p.resolve_dot_segments = true), "/a/..", "/"),
+            (only(|p| p.resolve_dot_segments = true), "/a/b/.", "/a/b/"),
+            (only(|p| p.resolve_dot_segments = true), "/..", "/"),
+            (only(|p| p.resolve_dot_segments = true), "/.", "/"),
+            (only(|p| p.resolve_dot_segments = true), "/a//../b", "/a/b"),
+            // Not dot segments.
+            (
+                only(|p| p.resolve_dot_segments = true),
+                "/a/.../b",
+                "/a/.../b",
+            ),
+            (
+                only(|p| p.resolve_dot_segments = true),
+                "/a/.b/..c",
+                "/a/.b/..c",
+            ),
+            (
+                only(|p| p.resolve_dot_segments = true),
+                "/a/..;/b",
+                "/a/..;/b",
+            ),
+            (
+                only(|p| p.resolve_dot_segments = true),
                 "/a/%2e%2f/b",
                 "/a/%2e%2f/b",
             ),
-            (only(|p| p.dot_segments = true), "/a/..\\b", "/a/..\\b"),
+            (
+                only(|p| p.resolve_dot_segments = true),
+                "/a/..\\b",
+                "/a/..\\b",
+            ),
             // Repeated slashes merge, at either end too.
-            (only(|p| p.repeated_slashes = true), "//a///b//", "/a/b/"),
-            (only(|p| p.repeated_slashes = true), "//", "/"),
-            (only(|p| p.repeated_slashes = true), "/a/./b", "/a/./b"),
+            (only(|p| p.merge_slashes = true), "//a///b//", "/a/b/"),
+            (only(|p| p.merge_slashes = true), "//", "/"),
+            (only(|p| p.merge_slashes = true), "/a/./b", "/a/./b"),
             // Trailing slashes go, apart from the path `/`.
-            (only(|p| p.trailing_slash = true), "/notes/", "/notes"),
-            (only(|p| p.trailing_slash = true), "/notes///", "/notes"),
-            (only(|p| p.trailing_slash = true), "/", "/"),
-            (only(|p| p.trailing_slash = true), "//", "/"),
-            (only(|p| p.trailing_slash = true), "//a", "//a"),
+            (only(|p| p.trim_trailing_slash = true), "/notes/", "/notes"),
+            (
+                only(|p| p.trim_trailing_slash = true),
+                "/notes///",
+                "/notes",
+            ),
+            (only(|p| p.trim_trailing_slash = true), "/", "/"),
+            (only(|p| p.trim_trailing_slash = true), "//", "/"),
+            (only(|p| p.trim_trailing_slash = true), "//a", "//a"),
             // Together, in order: escapes, dot segments, repeated slashes, the trailing slash.
             (Paths::default(), "/notes/%2E/", "/notes"),
             (Paths::default(), "/a//../b", "/b"),
@@ -317,11 +342,11 @@ mod tests {
             (Paths::default(), "/%/../%61", "/a"),
             (Paths::default(), "/%61/%/..", "/a"),
         ];
-        for &(paths, path, expected) in cases {
-            assert_eq!(folded(paths, path), expected, "{paths:?} {path}");
+        for (paths, path, expected) in cases {
+            assert_eq!(folded(paths, path), *expected, "{paths:?} {path}");
         }
         for path in ["/a/./b//c/", "/%61", "/..", "//"] {
-            assert_eq!(folded(Paths::exact(), path), path);
+            assert_eq!(folded(&Paths::exact(), path), path);
         }
     }
 
@@ -349,20 +374,20 @@ mod tests {
         let rules: Vec<Paths> = (0..16)
             .map(|bits: u8| {
                 let mut rules = Paths::exact();
-                rules.percent_escapes = bits & 1 != 0;
-                rules.dot_segments = bits & 2 != 0;
-                rules.repeated_slashes = bits & 4 != 0;
-                rules.trailing_slash = bits & 8 != 0;
+                rules.decode_unreserved = bits & 1 != 0;
+                rules.resolve_dot_segments = bits & 2 != 0;
+                rules.merge_slashes = bits & 4 != 0;
+                rules.trim_trailing_slash = bits & 8 != 0;
                 rules
             })
             .collect();
         for path in &paths {
-            for &rules in &rules {
+            for rules in &rules {
                 let once = folded(rules, path);
                 assert!(once.starts_with('/'), "{rules:?} {path} {once}");
                 assert_eq!(folded(rules, &once), once, "{rules:?} {path}: not stable");
                 let segments: Vec<_> = once[1..].split('/').collect();
-                if rules.dot_segments {
+                if rules.resolve_dot_segments {
                     assert!(
                         segments
                             .iter()
@@ -370,16 +395,16 @@ mod tests {
                         "{rules:?} {path} {once}"
                     );
                 }
-                if rules.repeated_slashes {
+                if rules.merge_slashes {
                     assert!(!once.contains("//"), "{rules:?} {path} {once}");
                 }
-                if rules.trailing_slash {
+                if rules.trim_trailing_slash {
                     assert!(
                         once == "/" || !once.ends_with('/'),
                         "{rules:?} {path} {once}"
                     );
                 }
-                if rules.percent_escapes {
+                if rules.decode_unreserved {
                     // In segments whose every `%` begins an escape, only escapes of reserved
                     // characters remain, with upper-case digits.
                     let escapes = once[1..]
