@@ -43,7 +43,7 @@ RUST_LOG=info,warded_server=debug,tower_http=debug cargo run
 | `cannot read …: I/O error: No such file or directory`                  | The path is wrong, or relative to another directory than you think                                                                         |
 | `cannot read …: I/O error: Permission denied`                          | The program's user may not read the file; see [deployment](./deployment.md#systemd)                                                        |
 | `cannot read …: no items found`                                        | The file holds no certificate, or no private key, in PEM form                                                                              |
-| `the limit … is zero or too large`                                     | See [limits](./configuration.md#limits)                                                                                                    |
+| `the limit … is too small or too large`                                | See [limits](./configuration.md#limits)                                                                                                    |
 | `keys may not be consistent: KeyMismatch`                              | The key belongs to another certificate, or the chain is in the wrong order                                                                 |
 
 ## Clients cannot connect

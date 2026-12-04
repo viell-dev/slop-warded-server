@@ -66,6 +66,8 @@ The API is settled for the beta, after a review of it as a whole
   Every variant is a struct variant that can gain fields, so match it with `..`:
   `Error::Certificate(_)` is now `Error::Certificate { .. }`. `Error::Development` is now
   `Error::DevelopmentAddress`, which tells it apart from the development certificate.
+- **`ParamsRejection::Invalid`** is a struct variant with a `reason` field, which can gain fields:
+  match it with `Invalid { .. }`.
 - **Renamed:** `shutdown()` is now `shutdown_signal()`, which says that it waits for the signal and
   stops nothing by itself, and `Tls::pem_files` is now `Tls::from_pem_files`.
 - **`Server::tls`** gives the certificate of a server, also one that `Server::from_env` read, so

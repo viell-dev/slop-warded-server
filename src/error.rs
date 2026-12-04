@@ -89,7 +89,7 @@ pub enum Error {
         address: SocketAddr,
     },
     /// One of the [`Limits`](crate::Limits) has a value that nothing could be served with.
-    #[error("the limit `{field}` is zero or too large")]
+    #[error("the limit `{field}` is too small or too large")]
     #[non_exhaustive]
     Limit {
         /// The field of `Limits`.
