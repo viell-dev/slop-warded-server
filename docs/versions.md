@@ -21,7 +21,7 @@ is not on crates.io. Depend on the exact tag, so that you choose when to move:
 warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-alpha.3" }
 ```
 
-The server brings the version of Warded that it was tested with: 0.1.0-beta.5.
+The server brings the version of Warded that it was tested with: 0.1.0-rc.1.
 
 ## Documentation
 

@@ -67,7 +67,7 @@ tower-http = { version = "0.7.1", optional = true }
 tower-livereload = "0.10.3"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", optional = true, features = ["env-filter"] }
-warded = { version = "=0.1.0-beta.5", optional = true }
+warded = { version = "=0.1.0-rc.1", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.32.0", default-features = false, features = ["net"], optional = true }
