@@ -58,6 +58,30 @@ Schema HTTP and Warded against each other, and Warded's release candidate.
   [changelog](https://github.com/viell-dev/slop-warded-router/blob/main/CHANGELOG.md) and
   [upgrading guide](https://viell-dev.github.io/slop-warded-router/upgrading.html) show the changes.
 
+The API is settled for the beta, after a review of it as a whole
+([#50](https://github.com/viell-dev/slop-warded-server/issues/50)):
+
+- **`Error` names no type of rustls, rcgen or `rustls-pki-types`**, so that a release can move to
+  new versions of them. Their reasons are boxed in the `source` fields, with the same messages.
+  Every variant is a struct variant that can gain fields, so match it with `..`:
+  `Error::Certificate(_)` is now `Error::Certificate { .. }`. `Error::Development` is now
+  `Error::DevelopmentAddress`, which tells it apart from the development certificate.
+- **Renamed:** `shutdown()` is now `shutdown_signal()`, which says that it waits for the signal and
+  stops nothing by itself, and `Tls::pem_files` is now `Tls::from_pem_files`.
+- **`Server::tls`** gives the certificate of a server, also one that `Server::from_env` read, so
+  that a program with `serve_until` can spawn `reload_on_hangup` with it or call `Tls::reload`.
+  Without it, such a program could not reload, and `SIGHUP` ended it.
+- **`warded_server::axum`** carries only the Axum features that the server enables, which the API
+  reference now says; its examples import `axum` directly, as the guides do. The guide for
+  [existing Axum applications](https://viell-dev.github.io/slop-warded-server/existing-axum.html)
+  says that they need Axum 0.8, and troubleshooting names the errors of another version.
+- [Versions](https://viell-dev.github.io/slop-warded-server/versions.html) says what a compatible
+  release keeps: the API with the Axum 0.8, Tower 0.5, serde 1 and Warded 0.1 types that it names,
+  the features, the `WARDED_*` variables, what a request carries, and the defaults. Text for people,
+  `Debug` output and the libraries that the API does not name can change.
+- The `hello` example starts logging with `init_logging` and imports Warded from `warded_server`,
+  as the templates do. The certificate guide logs why a reload failed, with `?error`.
+
 ## 0.1.0-alpha.3 - 2026-11-26
 
 New projects start in a browser and come with a guide for beginners, and requests that HTTP calls
