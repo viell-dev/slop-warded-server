@@ -106,7 +106,7 @@ jobs:
           cargo package --package warded-server --locked --no-verify --target-dir target
           echo "$PACKAGE_SHA256  target/package/warded-server-$RELEASE_VERSION.crate" |
             sha256sum --check ||
-            { echo "The package differs from the one that the package job tested" >&2; exit 1; }
+            { echo "The package differs from the one that the package job built" >&2; exit 1; }
       - name: Check the crates.io index before authenticating
         id: index
         run: bash .github/scripts/release-index.sh check "$RELEASE_VERSION" "$PACKAGE_SHA256"

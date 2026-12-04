@@ -8,11 +8,11 @@ version="$(cargo pkgid --locked --package warded-server)"
 version="${version##*[@#]}"
 version="${version%$'\r'}"
 
-# Everything that names the release to install names this one.
+# Everything that names the release to install names this one, by tag or on crates.io.
 for file in README.md templates/*/Cargo.toml.liquid docs/*.md; do
     others="$(grep --extended-regexp --only-matching \
-        '(tag = "|--tag )[0-9][^"` ]*' "$file" | grep --invert-match --extended-regexp \
-        "(tag = \"|--tag )${version//./\\.}$" || true)"
+        '(tag = "|--tag |warded-server = "=?)[0-9][^"` ]*' "$file" | grep --invert-match \
+        --extended-regexp "(tag = \"|--tag |warded-server = \"=?)${version//./\\.}$" || true)"
     if [[ -n "$others" ]]; then
         echo "$file names another release than $version: $others" >&2
         exit 1
