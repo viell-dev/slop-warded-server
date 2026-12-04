@@ -179,7 +179,9 @@ grep -Fx 'published=true' "$GITHUB_OUTPUT"
 grep -F -- '--retry 2 ' "$TEST_CALLS.args"
 index confirm "$TEST_VERSION" "$TEST_CHECKSUM"
 grep -F -- '--retry 0 ' "$TEST_CALLS.args"
+grep -F "Verified warded-server $TEST_VERSION at crates.io" "$GITHUB_STEP_SUMMARY"
 expect_failure 'already has a different checksum' index check "$TEST_VERSION" "$(printf '%064d' 2)"
+grep -F 'already has a different checksum' "$GITHUB_STEP_SUMMARY"
 expect_failure 'Invalid package checksum' index check "$TEST_VERSION" not-a-checksum
 expect_failure 'Usage' index check "$TEST_VERSION"
 expect_failure 'Expected check or confirm' index publish "$TEST_VERSION" "$TEST_CHECKSUM"
@@ -204,6 +206,7 @@ TEST_STATUS=200 index confirm "$TEST_VERSION" "$TEST_CHECKSUM"
 TEST_STATUS=404 expect_failure 'did not appear in a readable index' \
     index confirm "$TEST_VERSION" "$TEST_CHECKSUM"
 [[ "$(< "$TEST_CALLS")" == 18 ]]
+grep -F 'did not appear in a readable index' "$GITHUB_STEP_SUMMARY"
 expect_failure 'did not appear in a readable index' index confirm 0.1.0-beta.2 "$TEST_CHECKSUM"
 [[ "$(< "$TEST_CALLS")" == 18 ]]
 TEST_STATUS='503 200' expect_failure 'already has a different checksum' \
