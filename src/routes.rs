@@ -64,7 +64,7 @@ where
     R::Future: Send + 'static,
 {
     let routes = HandleError::new(routes, respond);
-    let fold = move |request: Request| paths.fold_request(request);
+    let fold = move |request: Request| paths.fold(request);
     axum::Router::new().fallback_service(MapRequest::new(routes, fold))
 }
 

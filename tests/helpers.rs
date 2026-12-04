@@ -489,3 +489,72 @@ fn a_prefix_ends_without_a_slash() {
 fn the_assets_are_inside_the_build() {
     let _ = SinglePageApp::new("dist").assets("../other");
 }
+
+/// What the folding of `app` asks of the application around it and behind it, router-level:
+/// `ServeDir` redirects a directory to its path with a slash, which the trailing-slash rule takes
+/// away again, and a guard outside `app` sees the path as it was sent unless `Paths::fold` runs
+/// first.
+#[tokio::test]
+async fn folding_meets_redirects_to_a_slash_and_guards_outside_app() {
+    use axum::response::IntoResponse;
+    use tower::{ServiceExt, util::MapRequestLayer};
+
+    async fn status(app: &axum::Router, uri: &str) -> (StatusCode, Option<HeaderValue>) {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let location = response.headers().get(header::LOCATION).cloned();
+        (response.status(), location)
+    }
+
+    let root = site_files();
+    let directory = root.path().join("static");
+    let files = || {
+        Router::new().fallback(
+            axum::Router::new().fallback_service(tower_http::services::ServeDir::new(&directory)),
+        )
+    };
+    // The redirect answers its own target.
+    let served = app(files());
+    let slash = Some(HeaderValue::from_static("/docs/"));
+    assert_eq!(
+        status(&served, "/docs").await,
+        (StatusCode::TEMPORARY_REDIRECT, slash.clone())
+    );
+    assert_eq!(
+        status(&served, "/docs/").await,
+        (StatusCode::TEMPORARY_REDIRECT, slash)
+    );
+    // The remedy that the guides name.
+    let mut paths = Paths::default();
+    paths.trim_trailing_slash = false;
+    let served = app_with(files(), paths);
+    assert_eq!(status(&served, "/docs/").await, (StatusCode::OK, None));
+
+    async fn guard(request: Request<Body>, next: axum::middleware::Next) -> Response {
+        if request.uri().path().starts_with("/admin") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        next.run(request).await
+    }
+    let routes = || Router::new().route(exact_path("/admin"), axum_get(|| async { "admin" }));
+    let guarded = app(routes()).layer(axum::middleware::from_fn(guard));
+    assert_eq!(status(&guarded, "/admin").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(status(&guarded, "//admin").await.0, StatusCode::OK);
+    let paths = Paths::default();
+    let guarded = app(routes())
+        .layer(axum::middleware::from_fn(guard))
+        .layer(MapRequestLayer::new(move |request| paths.fold(request)));
+    for uri in [
+        "/admin",
+        "//admin",
+        "/%61dmin",
+        "/public/../admin",
+        "/./admin",
+    ] {
+        assert_eq!(
+            status(&guarded, uri).await.0,
+            StatusCode::UNAUTHORIZED,
+            "{uri}"
+        );
+    }
+}
