@@ -23,8 +23,14 @@ impl Server {
     /// | `WARDED_PUBLIC_PORT` | HTTPS port that clients use, if it differs  | the bound port   |
     ///
     /// Without a certificate and key, and only while HTTPS listens on a loopback address, the
-    /// server generates a certificate for `localhost` that no client trusts. Listening anywhere
-    /// else needs a real one. An empty variable counts as unset.
+    /// server generates a certificate for `localhost` that no client trusts. That needs the
+    /// `self-signed` feature, which is on by default; without it, the two variables are needed
+    /// everywhere. Listening anywhere else needs a real certificate. An empty variable counts as
+    /// unset.
+    ///
+    /// To reload the files that it read beside
+    /// [`BoundServer::serve_until`](crate::BoundServer::serve_until), take the `Tls` from
+    /// [`Server::tls`].
     ///
     /// The templates set `WARDED_DEV_ADDR` in `.cargo/config.toml`, which `cargo run` reads and a
     /// program started without Cargo does not. A variable that is already set takes precedence.

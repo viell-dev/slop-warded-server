@@ -99,7 +99,7 @@ async fn reload_daily(tls: Tls) {
     loop {
         days.tick().await;
         if let Err(error) = tls.reload() {
-            tracing::error!(%error, "kept the previous certificate");
+            tracing::error!(?error, "kept the previous certificate");
         }
     }
 }
@@ -114,6 +114,8 @@ async fn main() -> Result<(), Error> {
 ```
 
 Use `Tls::from_pem_files` in place of `Tls::self_signed`, which has no files to read again.
+`?error` logs the error with its reasons, such as why a file could not be read, where `%error`
+would only say what failed.
 
 ## Several names
 

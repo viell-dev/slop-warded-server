@@ -23,6 +23,33 @@ warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag =
 
 The server brings the version of Warded that it was tested with: 0.1.0-rc.1.
 
+## What a version covers
+
+A release that Semantic Versioning calls compatible keeps all of these working as they did:
+
+- **The Rust API** in the [API reference](https://viell-dev.github.io/slop-warded-server/api/warded_server/),
+  with the libraries whose types it names: Axum 0.8 and its `http` 1 types, Tower 0.5 (`Service`,
+  `Layer` and `BoxCloneSyncService`), serde 1 for `Params`, and Warded 0.1, which it re-exports.
+  Moving to an incompatible version of one of them, such as Axum 0.9, is an incompatible release
+  of the server. It runs on Tokio 1.
+- **The features**, by name and what each provides.
+- **The `WARDED_*` environment variables** that `Server::from_env` reads, with the values they take;
+  see [configuration](./configuration.md).
+- **What a request carries:** the extensions `ConnectInfo<SocketAddr>` and Warded's
+  `TransportSecurity`.
+- **The defaults:** of `Server`, `Limits` and `Paths`, and of the environment variables. A new
+  rule for paths starts off.
+
+It does not cover:
+
+- **Text for people:** what the server logs, with its fields and wording, the messages of `Error`
+  and of the responses that the server writes itself, such as a 400 for a malformed request.
+  Match `Error`'s variants rather than its text.
+- **`Debug` output** of any type.
+- **Libraries that the API does not name**, such as rustls, Quinn, h3 and Hyper, which a release
+  can update to an incompatible version. `Error` boxes their reasons, so read those as text or
+  through `source`.
+
 ## Documentation
 
 - This site describes the latest release. Its `version.json` names the commit it was built from.

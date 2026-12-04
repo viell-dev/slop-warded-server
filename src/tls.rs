@@ -74,6 +74,10 @@ impl Tls {
     ///
     /// On failure the previous certificate stays in use. A generated certificate has no files,
     /// so reloading it changes nothing.
+    ///
+    /// It reads the files on the calling thread, which blocks while the file system answers. In
+    /// async code, [`tokio::task::spawn_blocking`] keeps that off the runtime's worker threads, as
+    /// [`reload_on_hangup`](crate::reload_on_hangup) does.
     pub fn reload(&self) -> Result<(), Error> {
         if let Some(files) = &self.files {
             self.current.0.store(Arc::new(files.load()?));
