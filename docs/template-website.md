@@ -13,7 +13,7 @@ See [what you need](./getting-started.md#what-you-need) for Rust, a C compiler,
 `cargo-generate` and the shell to run the commands in.
 
 ```sh
-cargo generate viell-dev/slop-warded-server templates/website --tag 0.1.0-alpha.3 --name my-site
+cargo generate viell-dev/slop-warded-server templates/website --tag 0.1.0-beta.1 --name my-site
 cd my-site
 cargo run
 ```
@@ -106,7 +106,7 @@ Run `cargo test` to check the template's pages, form and static files.
 [Testing](./testing.md) shows how to add checks for your changes.
 
 Run `cargo build --release` and copy the built program and `static/` for deployment.
-Start the program from the directory that contains `static/`. Run this alpha on your own computer
+Start the program from the directory that contains `static/`. Run this beta on your own computer
 or a private network whose users you trust. Keep it off public sites and read the
 [limits](./limits.md) before deploying.
 [Deployment](./deployment.md) covers starting the binary and setting its addresses.

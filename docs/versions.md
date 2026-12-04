@@ -1,5 +1,5 @@
 ---
-description: "How Warded Server numbers its releases, what alpha means, and which documentation belongs to which version."
+description: "How Warded Server numbers its releases, what alpha and beta mean, where releases are published, and which documentation belongs to which version."
 ---
 
 # Versions
@@ -7,18 +7,24 @@ description: "How Warded Server numbers its releases, what alpha means, and whic
 Warded Server uses [Semantic Versioning](https://semver.org) with prerelease stages. This site
 describes the version in the navigation bar.
 
-- **Alpha:** the API, the settings and the templates can change in any release. It is in alpha now.
-- **Beta:** the agreed features are complete, and work turns to fixes.
+- **Alpha:** the API, the settings and the templates can change in any release.
+- **Beta:** the agreed features are complete, and work turns to fixes. A fix can still change the
+  API, and the changelog says how. It is in beta now.
 - **Release candidate:** a build that is meant to become the stable release unchanged.
 
 ## Where it is released
 
-Releases are tags of [the repository](https://github.com/viell-dev/slop-warded-server/releases). It
-is not on crates.io. Depend on the exact tag, so that you choose when to move:
+Releases are tags of [the repository](https://github.com/viell-dev/slop-warded-server/releases),
+and from 0.1.0-beta.1 also versions of [`warded-server` on
+crates.io](https://crates.io/crates/warded-server), with an API reference for each on
+[docs.rs](https://docs.rs/warded-server). Depend on the exact version, so that you choose when to
+move, either from crates.io or by the tag, as the templates do:
 
 ```toml
 [dependencies]
-warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-alpha.3" }
+warded-server = "=0.1.0-beta.1"
+# or
+warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.1" }
 ```
 
 The server brings the version of Warded that it was tested with: 0.1.0-rc.1.
@@ -54,14 +60,15 @@ It does not cover:
 
 - This site describes the latest release. Its `version.json` names the commit it was built from.
 - The [API reference](https://viell-dev.github.io/slop-warded-server/api/warded_server/) here is for
-  the same release. For another one, run `cargo doc --open` in a project that uses it.
+  the same release. For another one, open it on [docs.rs](https://docs.rs/warded-server), or run
+  `cargo doc --open` in a project that uses it.
 - Unreleased changes are in the
   [changelog](https://github.com/viell-dev/slop-warded-server/blob/main/CHANGELOG.md) on the default
   branch.
 
 ## Rust
 
-The minimum is 1.99.1, because Warded needs it. A newer minimum can come with any alpha.
+The minimum is 1.99.1, because Warded needs it. A newer minimum can come with any prerelease.
 
 ## Security fixes
 

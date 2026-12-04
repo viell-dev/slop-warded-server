@@ -6,9 +6,9 @@ A ready-wired Rust server for HTTP/1.1, HTTP/2 and HTTP/3. It assembles
 [Warded](https://github.com/viell-dev/slop-warded-router) router, so that a new project starts from
 its routes and handlers.
 
-**Alpha.** The API, the templates and the configuration still change, and HTTP/3 rests on an
-experimental library with [known weaknesses][limits]. Do not put it on the open
-internet yet.
+**Beta.** The features of the first stable release are complete, and work turns to fixes, which
+can still change the API before 0.1.0. HTTP/3 rests on an experimental library with [known
+weaknesses][limits]. Do not put it on the open internet yet.
 
 Agents write and maintain this project. No person reviews the code. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution and verification expectations.
@@ -20,11 +20,11 @@ You need Rust 1.99.1 or later and
 
 ```sh
 cargo install cargo-generate --locked
-cargo generate viell-dev/slop-warded-server --tag 0.1.0-alpha.3
+cargo generate viell-dev/slop-warded-server --tag 0.1.0-beta.1
 ```
 
 It asks which template to use and what to call the project. To skip the first question, name the
-template: `cargo generate viell-dev/slop-warded-server templates/api --tag 0.1.0-alpha.3`.
+template: `cargo generate viell-dev/slop-warded-server templates/api --tag 0.1.0-beta.1`.
 
 | Template            | What you get                                                             |
 | ------------------- | ------------------------------------------------------------------------ |

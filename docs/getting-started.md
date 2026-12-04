@@ -45,7 +45,7 @@ configured value again. In earlier versions, run `WARDED_DEV_ADDR= cargo run` in
 ## Create a project
 
 ```sh
-cargo generate viell-dev/slop-warded-server --tag 0.1.0-alpha.3
+cargo generate viell-dev/slop-warded-server --tag 0.1.0-beta.1
 ```
 
 It asks for a template and a project name, and makes a directory with that name:
@@ -59,7 +59,7 @@ It asks for a template and a project name, and makes a directory with that name:
 To skip the questions, name both:
 
 ```sh
-cargo generate viell-dev/slop-warded-server templates/minimal --tag 0.1.0-alpha.3 --name my-app
+cargo generate viell-dev/slop-warded-server templates/minimal --tag 0.1.0-beta.1 --name my-app
 ```
 
 ## Run it
@@ -105,7 +105,7 @@ The same parts work in a project of your own:
 [dependencies]
 axum = "0.8.9"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-alpha.3" }
+warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.1" }
 ```
 
 Use Warded through `warded_server::warded`, as the examples here do. A direct dependency on another
@@ -158,8 +158,8 @@ All are on by default. Turn them off with `default-features = false` and list th
 ## Update or remove
 
 To update, change the `tag` in `Cargo.toml` and run `cargo update warded-server`. Read the
-[changelog](./changelog.md) first: any alpha may break your code. Files that a template generated
-are yours, and nothing updates them.
+[changelog](./changelog.md) first: any prerelease may break your code. Files that a template
+generated are yours, and nothing updates them.
 
 To remove the server, replace it with `axum::serve` and delete the dependency:
 

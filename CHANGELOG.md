@@ -2,11 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Any prerelease may break compatibility.
 
-## Unreleased
+## 0.1.0-beta.1 - 2026-12-04
 
-Paths that differ only in their spelling reach the same route. Also fixes for requests and
-responses that differed between the protocols, found by the request-head suite that tests Effect
-Schema HTTP and Warded against each other, and Warded's release candidate.
+The first beta: the features agreed for 0.1.0 are complete
+([#24](https://github.com/viell-dev/slop-warded-server/issues/24)), and work turns to fixes. From
+this release, Warded Server is also on [crates.io](https://crates.io/crates/warded-server) as
+`warded-server`, with its API reference on [docs.rs](https://docs.rs/warded-server)
+([#9](https://github.com/viell-dev/slop-warded-server/issues/9)). Paths that differ only in their
+spelling reach the same route, the API is settled after a review of it as a whole, and requests and
+responses that differed between the protocols are fixed, as found by the request-head suite that
+tests Effect Schema HTTP and Warded against each other. The server moves to Warded's release
+candidate.
 
 - **`app` folds spellings of a path into one**
   ([#47](https://github.com/viell-dev/slop-warded-server/issues/47)) before the routes see it, as

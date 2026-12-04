@@ -13,7 +13,7 @@ See [what you need](./getting-started.md#what-you-need) for Rust, a C compiler,
 `cargo-generate` and the shell to run the commands in.
 
 ```sh
-cargo generate viell-dev/slop-warded-server templates/minimal --tag 0.1.0-alpha.3 --name my-app
+cargo generate viell-dev/slop-warded-server templates/minimal --tag 0.1.0-beta.1 --name my-app
 cd my-app
 cargo run
 ```
@@ -130,7 +130,7 @@ Use `cargo check` to check the project while editing. Use `cargo run` and open t
 above to check what they return. Follow [Your first test](./testing.md#your-first-test) to add
 a check you can run with `cargo test`.
 
-Run `cargo build --release` to build the standalone program. Run this alpha on your own computer
+Run `cargo build --release` to build the standalone program. Run this beta on your own computer
 or a private network whose users you trust. Keep it off public sites and read the
 [limits](./limits.md) before deploying.
 [Deployment](./deployment.md) covers starting the binary and setting its addresses.

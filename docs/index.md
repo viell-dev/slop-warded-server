@@ -28,7 +28,7 @@ Create a project, choose a template, run it, and open the address that it prints
 
 ```sh
 cargo install cargo-generate --locked
-cargo generate viell-dev/slop-warded-server --tag 0.1.0-alpha.3
+cargo generate viell-dev/slop-warded-server --tag 0.1.0-beta.1
 cd my-project
 cargo run
 ```
@@ -62,8 +62,8 @@ Pick a template to make your first changes: [minimal](./template-minimal.md),
 [single-page app](./single-page-app.md) with its API or run an [existing Axum
 application](./existing-axum.md) with more protocols.
 
-::: warning Alpha
-Everything may still change, and HTTP/3 rests on an experimental library with [known
-weaknesses](./limits.md#http-3). Do not put it on the open internet yet. Agents write and maintain
-this project, and no person reviews the code.
+::: warning Beta
+The features are complete, but a fix may still change them before 0.1.0, and HTTP/3 rests on an
+experimental library with [known weaknesses](./limits.md#http-3). Do not put it on the open internet
+yet. Agents write and maintain this project, and no person reviews the code.
 :::
