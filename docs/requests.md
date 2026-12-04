@@ -130,12 +130,12 @@ Warded compares paths exactly, as the client sent them. Before the routes see a 
 `warded_server::app` folds spellings of a path that mean the same into one, as web servers commonly
 do, so a route for `/notes` also answers these:
 
-| Rule               | Sent             | Seen       |
-| ------------------ | ---------------- | ---------- |
-| `percent_escapes`  | `/%6Eotes`       | `/notes`   |
-| `dot_segments`     | `/docs/../notes` | `/notes`   |
-| `repeated_slashes` | `//notes`        | `/notes`   |
-| `trailing_slash`   | `/notes/`        | `/notes`   |
+| Rule                   | Sent             | Seen     |
+| ---------------------- | ---------------- | -------- |
+| `decode_unreserved`    | `/%6Eotes`       | `/notes` |
+| `resolve_dot_segments` | `/docs/../notes` | `/notes` |
+| `merge_slashes`        | `//notes`        | `/notes` |
+| `trim_trailing_slash`  | `/notes/`        | `/notes` |
 
 Escapes of letters, digits, `-`, `.`, `_` and `~` are decoded, and other escapes keep their
 meaning: `%2F` stays an escaped slash inside one segment. A `..` at the top is dropped, as browsers
@@ -184,7 +184,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Everything but the slash at the end.
     let mut paths = Paths::default();
-    paths.trailing_slash = false;
+    paths.trim_trailing_slash = false;
     let app = warded_server::app_with(routes(), paths);
     assert_eq!(status(app.clone(), "//notes").await?, StatusCode::OK);
     assert_eq!(status(app, "/notes/").await?, StatusCode::NOT_FOUND);
@@ -244,7 +244,8 @@ A condition can be unable to decide. `warded_server::app` turns that into a resp
 malformed header that a route declared to be an error, and otherwise 500 with the reason in the log.
 To choose other responses, use `HandleError` yourself as in [Warded's
 guide](https://viell-dev.github.io/slop-warded-router/tower.html#map-errors-to-responses), and serve
-the result.
+the result. Such a service skips `app`, so it sees every path as it was sent, without the
+[folding](#spellings-of-a-path) above.
 
 [custom]: https://viell-dev.github.io/slop-warded-router/custom-matchers.html
 [host]: https://viell-dev.github.io/slop-warded-router/custom-matchers.html#a-host-condition-with-match-fn
