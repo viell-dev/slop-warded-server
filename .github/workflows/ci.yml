@@ -31,6 +31,9 @@ jobs:
       - name: Check the library
         shell: bash
         run: bash scripts/check.sh
+      - name: Test the release checks
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/release-test.sh
       - name: Test the Pages release resolution
         if: runner.os == 'Linux'
         run: bash .github/scripts/pages-test.sh
