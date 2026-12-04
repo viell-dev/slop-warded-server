@@ -82,7 +82,8 @@ that are open keep theirs.
 `reload_on_hangup`](./existing-axum.md#decide-when-to-stop), because `SIGHUP` otherwise ends the
 process.
 
-On Windows, or to decide the moment yourself, keep a clone of the `Tls` and reload it from code:
+On Windows, or to decide the moment yourself, keep a clone of the `Tls` and reload it from code.
+`Server::tls` gives the one that `Server::from_env` read:
 
 ```sh
 cargo add tracing

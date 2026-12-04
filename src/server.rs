@@ -166,6 +166,17 @@ impl Server {
         self
     }
 
+    /// The certificate and key that the server presents.
+    ///
+    /// A clone shares them, so it can reload them while the server runs, also when
+    /// [`Server::from_env`] read the files. Pass it to
+    /// [`reload_on_hangup`](crate::reload_on_hangup) beside [`BoundServer::serve_until`], or call
+    /// [`Tls::reload`] when you decide.
+    #[must_use]
+    pub fn tls(&self) -> &Tls {
+        &self.tls
+    }
+
     /// Bind every listener, without accepting anything yet.
     ///
     /// Nothing stays bound when one of them fails, when the [`Limits`] are unusable, or when the

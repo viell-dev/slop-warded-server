@@ -86,7 +86,9 @@ impl ShutdownSignals {
 ///
 /// [`Server::serve`](crate::Server::serve) does this. Spawn it beside
 /// [`BoundServer::serve_until`](crate::BoundServer::serve_until) to have it there too; without it,
-/// `SIGHUP` ends the process. It never completes, and does nothing on Windows.
+/// `SIGHUP` ends the process. [`Server::tls`](crate::Server::tls) gives the server's `Tls`, also
+/// one that [`Server::from_env`](crate::Server::from_env) read. It never completes, and does
+/// nothing on Windows.
 pub async fn reload_on_hangup(tls: Tls) {
     #[cfg(unix)]
     {
