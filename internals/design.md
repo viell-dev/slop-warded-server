@@ -232,13 +232,13 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
   the routes is safe for them, since the routes and the destination see the same path; middleware
   outside `app` is the exception above. Warded's paths guide tells users of the router alone to
   refuse dot segments, which is the safer advice for a layer they write themselves.
-- **The rules and their order** follow Go's `path.Clean`: escapes of unreserved characters first,
-  so that `%2e%2e` is a dot segment as browsers read it, then repeated slashes, then dot segments,
-  then the trailing slash. Repeated slashes merge before `..` removes a segment, so `/a//../b` is
-  `/b`, where RFC 3986 alone makes `/a/b`. nginx decodes every escape, which can turn `%2F` into a
-  separator; this decodes only unreserved ones. Routes of Express, ASP.NET Core and Rails match
-  with or without a slash at the end. Letter case and `\` are left alone: nginx, Apache and Go keep
-  both.
+- **The rules and their order.** Escapes of unreserved characters come first, so that `%2e%2e` is a
+  dot segment as browsers read it; Go's `path.Clean` decodes none. Then repeated slashes, dot
+  segments and the trailing slash, in the order that `path.Clean` handles them. Repeated slashes
+  merge before `..` removes a segment, so `/a//../b` is `/b`, where RFC 3986 alone makes `/a/b`.
+  nginx decodes every escape, which can turn `%2F` into a separator; this decodes only unreserved
+  ones. Routes of Express, ASP.NET Core and Rails match with or without a slash at the end. Letter
+  case and `\` are left alone: nginx, Apache and Go keep both.
 - **A malformed `%` leaves its segment's escapes alone**, since decoding around it could make an
   escape that the client did not send, such as `%41` from `%%34%31`, which a destination would
   decode again.
