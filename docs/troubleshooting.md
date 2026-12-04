@@ -101,10 +101,15 @@ Check in this order:
 ## A 404 that should not be
 
 - **The path differs** in letter case, or by an escape such as `%2F`. `warded_server::app` folds a
-  slash at the end, repeated slashes, dot segments and escapes of letters and digits before the
-  routes, and nothing else; see [spellings of a path](./requests.md#spellings-of-a-path). A route
-  declared with a slash at the end, as in `exact_path("/notes/")`, is never selected while that rule
-  is on.
+  slash at the end, repeated slashes, dot segments and escapes of letters, digits, `-`, `.`, `_`
+  and `~` before the routes, and writes other escapes with upper-case digits; see
+  [spellings of a path](./requests.md#spellings-of-a-path). A route declared in another spelling,
+  such as `exact_path("/notes/")` or `exact_path("/caf%c3%a9")`, is never selected while those
+  rules are on: declare `/notes` and `/caf%C3%A9`.
+- **The page redirects to itself.** A destination that redirects to the path with a slash at the
+  end, such as `tower-http`'s `ServeDir` for a directory with an `index.html`, gets that path back
+  without the slash, and redirects again until the browser gives up. Turn off `trim_trailing_slash`
+  of [`Paths`](./requests.md#spellings-of-a-path) for it, or serve the page by its own path.
 - **The method differs.** `get()` does not include HEAD; browsers and monitors send it. Use
   `get().or(head())`.
 - **A condition on the version or a header failed.** Such routes are skipped, and another may

@@ -8,17 +8,24 @@ Paths that differ only in their spelling reach the same route. Also fixes for re
 responses that differed between the protocols, found by the request-head suite that tests Effect
 Schema HTTP and Warded against each other, and Warded's release candidate.
 
-- **`app` folds spellings of a path into one** before the routes see it, as web servers commonly
-  do: `/notes/`, `//notes`, `/%6Eotes` and `/docs/../notes` reach a route for `/notes`. Each rule
-  of the new `Paths` (`decode_unreserved`, `resolve_dot_segments`, `merge_slashes` and
-  `trim_trailing_slash`) is on by default; turn rules off with the new `app_with`, or keep every
-  path as it was sent with `Paths::exact()`. Letter case and the query are never changed, and
-  escapes of other characters, such as `%2F`, keep their meaning. Routes
-  declared with a slash at the end, as in `exact_path("/notes/")`, are no longer selected unless the
-  trailing-slash rule is off. Middleware on the router that `app` returns, and the logs of
-  `DefaultMiddleware`, still see the path as it was sent. `SinglePageApp` keeps every path as it
-  was sent, since its API is an Axum application with paths of its own
-  ([#47](https://github.com/viell-dev/slop-warded-server/issues/47)).
+- **`app` folds spellings of a path into one**
+  ([#47](https://github.com/viell-dev/slop-warded-server/issues/47)) before the routes see it, as
+  web servers commonly do: `/notes/`, `//notes`, `/%6Eotes` and `/docs/../notes` reach a route for
+  `/notes`. Each rule of the new `Paths` (`decode_unreserved`, `merge_slashes`,
+  `resolve_dot_segments` and `trim_trailing_slash`) is on by default; turn rules off with the new
+  `app_with`, or keep every path as it was sent with `Paths::exact()`. Letter case and the query are
+  never changed, and escapes of other characters, such as `%2F`, keep their meaning, written with
+  upper-case digits.
+  What changes for an application:
+  - Routes declared in another spelling, such as `exact_path("/notes/")` or
+    `exact_path("/caf%c3%a9")`, are no longer selected while the rules are on.
+  - Middleware on the router that `app` returns, and the logs of `DefaultMiddleware`, still see the
+    path as it was sent. Middleware there that decides by the path must move to the destinations
+    or run behind the new `Paths::fold`, or `//admin` passes a guard for `/admin`.
+  - A destination that redirects to the path with a slash, such as `ServeDir` for a directory,
+    receives its own redirect again unless `trim_trailing_slash` is off.
+  - `SinglePageApp` keeps every path as it was sent, since its API is an Axum application with
+    paths of its own.
 - **Responses that do not have their declared `Content-Length` fail** on every protocol, as
   responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset
   the stream. HTTP/2 sent the part as a complete response, and HTTP/1.1 cut off what was longer

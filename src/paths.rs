@@ -4,24 +4,34 @@ use axum::http::{Request, Uri, uri::PathAndQuery};
 use std::borrow::Cow;
 
 /// Which spellings of a request's path [`app`](crate::app) folds into one before its routes see
-/// it.
+/// it, which is often called path normalization.
 ///
 /// Warded compares paths exactly, as the client sent them, so a route for `/notes` does not answer
-/// `/notes/`. Web servers commonly accept such spellings, and so does `app`, with each rule below on
-/// by default. Routes, handlers and extractors such as [`Params`](crate::Params) all see the folded
-/// path; middleware on the router that `app` returns sees the path as the client sent it. The query
-/// is never changed.
+/// `/notes/`. Web servers commonly accept such spellings, and so does `app`, with each rule below
+/// on by default. Routes, handlers and extractors such as [`Params`](crate::Params) all see the
+/// folded path; Axum's `OriginalUri` keeps the path as the client sent it. The query is never
+/// changed.
 ///
 /// | Rule                   | Sent             | Seen       |
 /// | ---------------------- | ---------------- | ---------- |
 /// | `decode_unreserved`    | `/%61bout`       | `/about`   |
-/// | `resolve_dot_segments` | `/docs/../about` | `/about`   |
 /// | `merge_slashes`        | `/notes//1`      | `/notes/1` |
+/// | `resolve_dot_segments` | `/docs/../about` | `/about`   |
 /// | `trim_trailing_slash`  | `/notes/`        | `/notes`   |
 ///
-/// They apply in that order, so `/notes/%2E/` is `/notes`. Letter case is never changed, because
-/// paths are case-sensitive, and a `\` stays a `\`. Declare routes with the folded spelling: under
-/// the default rules, a route for `/notes/` is never selected.
+/// They apply in that order, so `/notes/%2E/` is `/notes`, and `/docs//..` is `/`, as with Go's
+/// `path.Clean`. Letters keep their case, because paths are case-sensitive; only the digits of
+/// escapes become upper-case. A `\` stays a `\`.
+///
+/// Declare routes with paths that the rules leave as they are: under the default rules, no slash at
+/// the end, no `//`, no `.` or `..` segments, letters, digits, `-`, `.`, `_` and `~` unescaped, and
+/// other escapes with upper-case digits, as in `/caf%C3%A9`. A route for `/notes/` or `/caf%c3%a9`
+/// is never selected, because no request reaches the routes with that path.
+///
+/// Middleware on the router that `app` returns runs before the folding, and sees the path as the
+/// client sent it. Middleware that decides by the path, such as a guard for `/admin`, belongs on
+/// the destinations, which see the folded path; otherwise, fold before it with [`Paths::fold`], or
+/// `//admin` passes the guard and reaches the route for `/admin`.
 ///
 /// Turn a rule off by changing its field, or start from [`Paths::exact`] for none, and pass the
 /// rules to [`app_with`](crate::app_with):
@@ -47,31 +57,36 @@ pub struct Paths {
     ///
     /// Default: on.
     pub decode_unreserved: bool,
-    /// Resolve `.` and `..` segments, also escaped ones such as `%2e%2e`, as browsers do before
-    /// they send a request ([RFC 3986 section
-    /// 5.2.4](https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4)). A `..` at the top is
-    /// dropped: `/../about` is `/about`.
-    ///
-    /// Default: on.
-    pub resolve_dot_segments: bool,
     /// Merge slashes that follow each other into one, anywhere in the path.
     ///
     /// Default: on.
     pub merge_slashes: bool,
+    /// Resolve `.` and `..` segments, also escaped ones such as `%2e%2e`, as browsers do before
+    /// they send a request ([RFC 3986 section
+    /// 5.2.4](https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4)). A `..` at the top is
+    /// dropped: `/../about` is `/about`. With `merge_slashes` on, the slashes are merged first, so
+    /// `/docs//..` is `/`, where a browser would make `/docs/`.
+    ///
+    /// Default: on.
+    pub resolve_dot_segments: bool,
     /// Remove slashes at the end of a path, other than the path `/` itself.
+    ///
+    /// A destination that redirects to the path with a slash, such as `tower-http`'s `ServeDir`
+    /// for a directory with an `index.html`, then answers its own redirect again and again: turn
+    /// this rule off for it.
     ///
     /// Default: on.
     pub trim_trailing_slash: bool,
 }
 
 impl Default for Paths {
-    /// The four rules above, on. A rule that a later 0.1 release adds starts off, so that an
-    /// update does not change which route answers a request.
+    /// The four rules above, on. A rule added after 0.1.0 starts off, so that an update does not
+    /// change which route answers a request.
     fn default() -> Self {
         Self {
             decode_unreserved: true,
-            resolve_dot_segments: true,
             merge_slashes: true,
+            resolve_dot_segments: true,
             trim_trailing_slash: true,
         }
     }
@@ -83,14 +98,48 @@ impl Paths {
     pub const fn exact() -> Self {
         Self {
             decode_unreserved: false,
-            resolve_dot_segments: false,
             merge_slashes: false,
+            resolve_dot_segments: false,
             trim_trailing_slash: false,
         }
     }
 
-    /// The request with its path folded.
-    pub(crate) fn fold_request<B>(&self, mut request: Request<B>) -> Request<B> {
+    /// The request with its path folded by these rules, as [`app`](crate::app) folds it.
+    ///
+    /// Use it in front of middleware that decides by the path, on the router that `app` returns.
+    /// A folded path stays the same when it is folded again, so `app` folding it once more
+    /// changes nothing. In Axum, the layer added last runs first:
+    ///
+    /// ```
+    /// use axum::{
+    ///     body::Body,
+    ///     http::{Request, StatusCode},
+    ///     middleware::{Next, from_fn},
+    ///     response::{IntoResponse, Response},
+    ///     routing::any,
+    /// };
+    /// use tower::util::MapRequestLayer;
+    /// use warded_server::{
+    ///     Paths,
+    ///     warded::{Router, matchers::exact_path},
+    /// };
+    ///
+    /// async fn guard(request: Request<Body>, next: Next) -> Response {
+    ///     if request.uri().path().starts_with("/admin") {
+    ///         return StatusCode::UNAUTHORIZED.into_response();
+    ///     }
+    ///     next.run(request).await
+    /// }
+    ///
+    /// let routes = Router::new().route(exact_path("/admin"), any(|| async { "admin" }));
+    /// let paths = Paths::default();
+    /// let app = warded_server::app_with(routes, paths.clone())
+    ///     .layer(from_fn(guard))
+    ///     .layer(MapRequestLayer::new(move |request| paths.fold(request)));
+    /// # let _: axum::Router = app;
+    /// ```
+    #[must_use]
+    pub fn fold<B>(&self, mut request: Request<B>) -> Request<B> {
         if let Some(folded) = self.fold_uri(request.uri()) {
             tracing::debug!(
                 sent = request.uri().path(),
@@ -104,12 +153,7 @@ impl Paths {
 
     /// The URI with its path folded, or `None` when the rules change nothing.
     fn fold_uri(&self, uri: &Uri) -> Option<Uri> {
-        let path = uri.path();
-        // `*` of OPTIONS and the authority of CONNECT are no paths.
-        if !path.starts_with('/') {
-            return None;
-        }
-        let folded = self.fold(path)?;
+        let folded = self.fold_path(uri.path())?;
         let path_and_query = match uri.query() {
             Some(query) => format!("{folded}?{query}"),
             None => folded,
@@ -129,21 +173,24 @@ impl Paths {
         folded
     }
 
-    /// The path with the rules applied, or `None` when they change nothing.
-    fn fold(&self, path: &str) -> Option<String> {
+    /// The path with the rules applied, or `None` when they change nothing or it is no path.
+    fn fold_path(&self, path: &str) -> Option<String> {
+        // `*` of OPTIONS and the empty path of CONNECT are no paths.
+        let rest = path.strip_prefix('/')?;
         let escapes = self.decode_unreserved && path.contains('%');
-        // A dot segment begins with `.` or an escaped one, right after a slash.
-        let dots = self.resolve_dot_segments && (path.contains("/.") || path.contains("/%"));
         let repeated = self.merge_slashes && path.contains("//");
+        // A dot segment begins with `.` or an escaped one, right after a slash.
+        let dot_segments =
+            self.resolve_dot_segments && (path.contains("/.") || path.contains("/%"));
         let trailing = self.trim_trailing_slash && path.len() > 1 && path.ends_with('/');
-        if !(escapes || dots || repeated || trailing) {
+        if !(escapes || repeated || dot_segments || trailing) {
             return None;
         }
 
         // The path is `/` followed by these, joined with `/`. An empty last one is a slash at the
         // end, and other empty ones are repeated slashes.
         let mut segments: Vec<Cow<'_, str>> = Vec::new();
-        let mut pieces = path[1..].split('/').peekable();
+        let mut pieces = rest.split('/').peekable();
         while let Some(piece) = pieces.next() {
             let last = pieces.peek().is_none();
             // Each segment on its own, so that removing one cannot change how another decodes.
@@ -152,9 +199,14 @@ impl Paths {
             } else {
                 Cow::Borrowed(piece)
             };
-            match dot_segment(&piece) {
-                Some(dots) if self.resolve_dot_segments => {
-                    if dots == 2 {
+            // Merging first: an empty segment never reaches the dot segments, so `..` after `//`
+            // removes the segment before the slashes.
+            if piece.is_empty() && !last && self.merge_slashes {
+                continue;
+            }
+            match dot_segments.then(|| dot_segment(&piece)).flatten() {
+                Some(count) => {
+                    if count == 2 {
                         segments.pop();
                     }
                     // `/docs/..` is `/`, and `/docs/.` is `/docs/`: a directory, with its slash.
@@ -162,8 +214,7 @@ impl Paths {
                         segments.push(Cow::Borrowed(""));
                     }
                 }
-                _ if piece.is_empty() && !last && self.merge_slashes => {}
-                _ => segments.push(piece),
+                None => segments.push(piece),
             }
         }
         if self.trim_trailing_slash {
@@ -242,7 +293,7 @@ mod tests {
     use super::*;
 
     fn folded(paths: &Paths, path: &str) -> String {
-        paths.fold(path).unwrap_or_else(|| path.to_owned())
+        paths.fold_path(path).unwrap_or_else(|| path.to_owned())
     }
 
     #[test]
@@ -328,7 +379,7 @@ mod tests {
             (only(|p| p.trim_trailing_slash = true), "/", "/"),
             (only(|p| p.trim_trailing_slash = true), "//", "/"),
             (only(|p| p.trim_trailing_slash = true), "//a", "//a"),
-            // Together, in order: escapes, dot segments, repeated slashes, the trailing slash.
+            // Together, in order: escapes, repeated slashes, dot segments, the trailing slash.
             (Paths::default(), "/notes/%2E/", "/notes"),
             (Paths::default(), "/a//../b", "/b"),
             (Paths::default(), "//%61/./b//c/", "/a/b/c"),
@@ -348,6 +399,67 @@ mod tests {
         for path in ["/a/./b//c/", "/%61", "/..", "//"] {
             assert_eq!(folded(&Paths::exact(), path), path);
         }
+        // Without a leading slash, there is no path to fold.
+        for path in ["*", "", "a%61//./", "%2e%2e/"] {
+            assert_eq!(Paths::default().fold_path(path), None, "{path}");
+        }
+    }
+
+    /// The bytes that a path's escapes stand for, with a `%` that begins no escape kept.
+    fn decoded(path: &str) -> Vec<u8> {
+        let bytes = path.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            let escape = (bytes[index] == b'%')
+                .then(|| path.get(index + 1..index + 3))
+                .flatten()
+                .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+            if let Some(byte) = escape {
+                decoded.push(byte);
+                index += 3;
+            } else {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+        decoded
+    }
+
+    /// RFC 3986 section 5.2.4, on a path whose dot segments are written with plain dots.
+    fn remove_dot_segments(path: &str) -> String {
+        fn pop(output: &mut String) {
+            output.truncate(output.rfind('/').unwrap_or(0));
+        }
+        let mut input = path.to_owned();
+        let mut output = String::new();
+        while !input.is_empty() {
+            if let Some(rest) = input.strip_prefix("../") {
+                input = rest.to_owned();
+            } else if let Some(rest) = input.strip_prefix("./") {
+                input = rest.to_owned();
+            } else if let Some(rest) = input.strip_prefix("/./") {
+                input = format!("/{rest}");
+            } else if input == "/." {
+                input = String::from("/");
+            } else if let Some(rest) = input.strip_prefix("/../") {
+                input = format!("/{rest}");
+                pop(&mut output);
+            } else if input == "/.." {
+                input = String::from("/");
+                pop(&mut output);
+            } else if input == "." || input == ".." {
+                input.clear();
+            } else {
+                let start = usize::from(input.starts_with('/'));
+                let end = input[start..]
+                    .find('/')
+                    .map_or(input.len(), |end| start + end);
+                output.push_str(&input[..end]);
+                input.drain(..end);
+            }
+        }
+        output
     }
 
     fn every_percent_begins_an_escape(segment: &str) -> bool {
@@ -381,6 +493,10 @@ mod tests {
                 rules
             })
             .collect();
+        let mut only_escapes = Paths::exact();
+        only_escapes.decode_unreserved = true;
+        let mut only_dot_segments = Paths::exact();
+        only_dot_segments.resolve_dot_segments = true;
         for path in &paths {
             for rules in &rules {
                 let once = folded(rules, path);
@@ -421,6 +537,21 @@ mod tests {
                 }
                 // Folding removes and decodes; it never adds text.
                 assert!(once.len() <= path.len(), "{rules:?} {path} {once}");
+                // Each rule alone keeps the meaning that it promises.
+                if *rules == only_escapes {
+                    assert_eq!(decoded(&once), decoded(path), "{path} {once}");
+                }
+                if *rules == only_dot_segments {
+                    let plain: Vec<_> = path[1..]
+                        .split('/')
+                        .map(|segment| match dot_segment(segment) {
+                            Some(count) => ".".repeat(count),
+                            None => segment.to_owned(),
+                        })
+                        .collect();
+                    let expected = remove_dot_segments(&format!("/{}", plain.join("/")));
+                    assert_eq!(once, expected, "{path}");
+                }
             }
         }
     }

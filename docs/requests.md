@@ -133,19 +133,30 @@ do, so a route for `/notes` also answers these:
 | Rule                   | Sent             | Seen     |
 | ---------------------- | ---------------- | -------- |
 | `decode_unreserved`    | `/%6Eotes`       | `/notes` |
-| `resolve_dot_segments` | `/docs/../notes` | `/notes` |
 | `merge_slashes`        | `//notes`        | `/notes` |
+| `resolve_dot_segments` | `/docs/../notes` | `/notes` |
 | `trim_trailing_slash`  | `/notes/`        | `/notes` |
 
-Escapes of letters, digits, `-`, `.`, `_` and `~` are decoded, and other escapes keep their
-meaning: `%2F` stays an escaped slash inside one segment. A `..` at the top is dropped, as browsers
-do. Letter case is never changed, because `/Notes` and `/notes` can name different things. The
-query stays as it was sent.
+The rules apply in that order. Escapes of letters, digits, `-`, `.`, `_` and `~` are decoded, and
+other escapes keep their meaning, written with upper-case digits: `%2f` becomes `%2F`, an escaped
+slash inside one segment. Repeated slashes merge before dot segments resolve, so `/docs//..` is
+`/`, as Go's `path.Clean` makes it. A `..` at the top is dropped, as browsers do. Letters keep
+their case, because `/Notes` and `/notes` can name different things. The query stays as it was
+sent. This is often called path normalization.
 
-Routes, handlers and `Params` all see the folded path, so declare routes with it: a route for
-`/notes/` is never selected while the trailing-slash rule is on. Middleware that you add to the
-router that `app` returns sees the path as the client sent it, and so do the logs of
-[`DefaultMiddleware`](./middleware.md). A [single-page app](./single-page-app.md) folds nothing,
+Routes, handlers and `Params` all see the folded path, so declare routes in the spelling that the
+rules leave as it is: no slash at the end, no `//`, no `.` or `..` segments, letters, digits, `-`,
+`.`, `_` and `~` unescaped, and other escapes with upper-case digits, as in `/caf%C3%A9`. A route
+for `/notes/` or `/caf%c3%a9` is never selected while the rules are on. To read the path as the
+client sent it, use Axum's `OriginalUri`.
+
+Middleware that you add to the router that `app` returns runs before the folding and sees the path
+as the client sent it, and so do the logs of [`DefaultMiddleware`](./middleware.md). Middleware
+that decides by the path, such as a guard for `/admin`, belongs on the destinations, or behind
+`Paths::fold`, as [where to put a layer](./middleware.md#where-to-put-a-layer) shows; otherwise
+`//admin` passes the guard and reaches the route for `/admin`. A destination that redirects to the
+path with a slash at the end, as `ServeDir` does for a directory, needs `trim_trailing_slash` off,
+or it receives its own redirect again. A [single-page app](./single-page-app.md) folds nothing,
 because its API is an Axum application with paths of its own.
 
 Each rule is a field of

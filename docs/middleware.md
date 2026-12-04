@@ -88,8 +88,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Where to put a layer
 
 - On **the router that `app` returns**, it runs for every request, before a route is selected. It
-  also sees requests that no route selects, and can change what the routes see.
-- On **a destination**, as in `any(handler).layer(…)`, it runs when that route is selected.
+  also sees requests that no route selects, and can change what the routes see. It runs before
+  `app` [folds the path](./requests.md#spellings-of-a-path), so it sees the path as the client sent
+  it: a guard there that checks for `/admin` lets `//admin` and `/%61dmin` through to the route
+  for `/admin`. Put such a guard on the destinations, or add
+  `MapRequestLayer::new(move |request| paths.fold(request))` from `tower::util` after it, with the
+  same `Paths` that `app` uses, so that it runs first.
+- On **a destination**, as in `any(handler).layer(…)`, it runs when that route is selected, and
+  sees the folded path.
 
 ## The response to HEAD
 

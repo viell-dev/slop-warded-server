@@ -212,7 +212,12 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
   returns, so they see what the server would serve. An existing Axum application served without
   Warded keeps its paths, which may have routes that end in `/`. Middleware on that router sees the
   path as sent, so `DefaultMiddleware` logs what the client asked for. `SinglePageApp` folds
-  nothing, for the same reason: its API is such an Axum application.
+  nothing, for the same reason: its API is such an Axum application. The cost: middleware on that
+  router that decides by the path, such as a guard for `/admin`, sees another path than the routes,
+  and `//admin` passes it. The guides put such middleware on destinations, and `Paths::fold` lets
+  it run behind the same folding; folding twice changes nothing.
+- **Not `NormalizePathLayer`.** `tower-http`'s layer only trims or appends the trailing slash, and
+  #47 asked for each rule to be switchable.
 - **Escapes are decided for each segment.** A segment with a `%` that begins no escape keeps its
   escapes, so removing it as a dot segment's parent cannot change how another segment decodes, and
   folding a folded path changes nothing, also when an `app` is nested in another's route.
@@ -221,15 +226,19 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
   another host (`//example.com` or `/\example.com`, see router PR
   [65](https://github.com/viell-dev/slop-warded-router/pull/65)). A redirect for one URL per page
   is a rule that can be added later.
-- **Dot segments are resolved, not refused.** nginx and Apache resolve them, Go's `ServeMux`
-  redirects to the resolved path, and browsers send none. Resolving before the routes is safe, since the routes and the destination see
-  the same path; refusing would only matter where they could differ.
-- **The rules and their order** follow nginx's and Go's cleaning: escapes of unreserved characters
-  first, so that `%2e%2e` is a dot segment as browsers read it, then dot segments, then repeated
-  slashes, then the trailing slash. Repeated slashes merge before `..` removes a segment, so
-  `/a//../b` is `/b`, as Go's `path.Clean` makes it. Routes of Express, ASP.NET Core and Rails
-  match with or without a slash at the end. Letter case and `\` are left alone: nginx, Apache and
-  Go keep both.
+- **Dot segments are resolved, not refused.** nginx and Apache resolve them inside the path, Go's
+  `ServeMux` redirects to the resolved path, and browsers send none. A `..` above the top is
+  dropped, as RFC 3986, browsers and Go do; nginx and Apache answer 400 instead. Resolving before
+  the routes is safe for them, since the routes and the destination see the same path; middleware
+  outside `app` is the exception above. Warded's paths guide tells users of the router alone to
+  refuse dot segments, which is the safer advice for a layer they write themselves.
+- **The rules and their order** follow Go's `path.Clean`: escapes of unreserved characters first,
+  so that `%2e%2e` is a dot segment as browsers read it, then repeated slashes, then dot segments,
+  then the trailing slash. Repeated slashes merge before `..` removes a segment, so `/a//../b` is
+  `/b`, where RFC 3986 alone makes `/a/b`. nginx decodes every escape, which can turn `%2F` into a
+  separator; this decodes only unreserved ones. Routes of Express, ASP.NET Core and Rails match
+  with or without a slash at the end. Letter case and `\` are left alone: nginx, Apache and Go keep
+  both.
 - **A malformed `%` leaves its segment's escapes alone**, since decoding around it could make an
   escape that the client did not send, such as `%41` from `%%34%31`, which a destination would
   decode again.
