@@ -131,6 +131,7 @@ pub use spa::SinglePageApp;
 #[cfg(feature = "warded")]
 mod spa {
     use super::check_prefix;
+    use crate::Paths;
     use axum::{
         extract::Request,
         http::{
@@ -169,6 +170,10 @@ mod spa {
     /// 3. Other files at the top of the build, such as `favicon.svg`.
     /// 4. Pages that a browser opens, which prefer HTML, by `index.html`.
     /// 5. A 404 for everything else, also for scripts that ask for a wrong address.
+    ///
+    /// Paths are served as the client sent them, without the folding of
+    /// [`app`](crate::app): the API is an Axum application with paths of its own, which may end in
+    /// `/`.
     ///
     /// Only GET and HEAD reach the files. Browsers must ask whether anything outside `assets/` has
     /// changed before they use it again (`Cache-Control: no-cache`), so that they find the new
@@ -286,7 +291,7 @@ mod spa {
                 .fallback(any(|| async { StatusCode::NOT_FOUND }));
             let files = ServeDir::new(&self.directory)
                 .append_index_html_on_directories(false)
-                .fallback(crate::app(pages));
+                .fallback(crate::app_with(pages, Paths::exact()));
             let others = axum::Router::new()
                 .fallback_service(files)
                 .layer(SetResponseHeaderLayer::if_not_present(
@@ -307,7 +312,7 @@ mod spa {
                 .route(get_or_head().and(under(assets_path)), assets)
                 .route(get_or_head(), others)
                 .fallback(any(|| async { StatusCode::NOT_FOUND }));
-            crate::app(routes)
+            crate::app_with(routes, Paths::exact())
         }
     }
 
