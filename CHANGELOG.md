@@ -5,7 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
 ## Unreleased
 
 Fixes for requests and responses that differed between the protocols, found by the request-head
-suite that tests Effect Schema HTTP and Warded against each other.
+suite that tests Effect Schema HTTP and Warded against each other, and Warded's release candidate.
 
 - **Responses that do not have their declared `Content-Length` fail** on every protocol, as
   responses whose content fails do: HTTP/1.1 closes the connection, and HTTP/2 and HTTP/3 reset
@@ -33,6 +33,11 @@ suite that tests Effect Schema HTTP and Warded against each other.
   ([#43](https://github.com/viell-dev/slop-warded-server/issues/43)).
 - `limits.md` says that obtaining certificates is not planned
   ([#4](https://github.com/viell-dev/slop-warded-server/issues/4)).
+- **Warded 0.1.0-rc.1**, the release candidate of its first stable release, in place of
+  0.1.0-beta.5, also as `warded_server::warded`. Its 0.1.0-beta.6 renamed `param_pair` to
+  `param_any_eq`, and its `param_eq` now matches only a key that occurs once. Warded's
+  [changelog](https://github.com/viell-dev/slop-warded-router/blob/main/CHANGELOG.md) and
+  [upgrading guide](https://viell-dev.github.io/slop-warded-router/upgrading.html) show the changes.
 
 ## 0.1.0-alpha.3 - 2026-11-26
 
