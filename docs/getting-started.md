@@ -146,14 +146,14 @@ cargo add --dev http-body-util
 
 All are on by default. Turn them off with `default-features = false` and list the ones you want:
 
-| Feature       | Provides                                                         |
-| ------------- | ---------------------------------------------------------------- |
-| `files`       | `StaticFiles` and, with `warded`, `SinglePageApp`                |
-| `http3`       | [HTTP/3](./http3.md)                                             |
-| `logging`     | `init_logging`                                                   |
-| `middleware`  | `DefaultMiddleware`                                              |
-| `self-signed` | The generated development certificate                            |
-| `warded`      | `app`, `Params` and the security context for Warded's conditions |
+| Feature       | Provides                                                                              |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `files`       | `StaticFiles` and, with `warded`, `SinglePageApp`                                     |
+| `http3`       | [HTTP/3](./http3.md)                                                                  |
+| `logging`     | `init_logging`                                                                        |
+| `middleware`  | `DefaultMiddleware`                                                                   |
+| `self-signed` | The generated development certificate                                                 |
+| `warded`      | `app`, `app_with`, `Params`, `Paths` and the security context for Warded's conditions |
 
 ## Update or remove
 

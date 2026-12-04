@@ -80,6 +80,8 @@ impl Server {
     }
 
     /// Listen for cleartext HTTP on this address and redirect every request to HTTPS.
+    ///
+    /// There is one cleartext listener, so this replaces [`serve_http`](Self::serve_http).
     pub fn redirect_http(mut self, address: SocketAddr) -> Self {
         self.http = Some((address, Cleartext::Redirect));
         self
@@ -89,6 +91,8 @@ impl Server {
     ///
     /// Its requests carry the security context `Unsecure`, which Warded's `unsecure()` and
     /// `secured()` conditions read. Nothing about a reverse proxy is trusted.
+    ///
+    /// There is one cleartext listener, so this replaces [`redirect_http`](Self::redirect_http).
     pub fn serve_http(mut self, address: SocketAddr) -> Self {
         self.http = Some((address, Cleartext::Application));
         self
@@ -216,9 +220,10 @@ impl Server {
 
     /// Bind and serve until the process is asked to stop.
     ///
-    /// That is Ctrl+C or, on Unix, `SIGTERM`. Asking again ends the grace period at once. On
-    /// Unix, `SIGHUP` reloads the certificate files.
-    /// Use [`Server::bind`] and [`BoundServer::serve_until`] to decide both yourself.
+    /// That is what [`shutdown_signal`](crate::shutdown_signal) waits for: Ctrl+C or `SIGTERM` on
+    /// Unix, and Ctrl+C, Ctrl+Break, closing the console or system shutdown on Windows. Asking
+    /// again ends the grace period at once. On Unix, `SIGHUP` reloads the certificate files. Use
+    /// [`Server::bind`] and [`BoundServer::serve_until`] to decide both yourself.
     pub async fn serve<S>(self, app: S) -> Result<(), Error>
     where
         S: Service<Request, Error = Infallible> + Clone + Send + Sync + 'static,
@@ -332,8 +337,16 @@ impl BoundServer {
     /// Connections with requests in progress when the grace period ends are closed. WebSockets and
     /// other upgraded connections do not extend it: once everything else has finished, reading
     /// from them or writing to them fails. Their handlers own them, so they stay open until these
-    /// notice and drop them. To end them properly, tell the handlers from `shutdown`. Dropping the future does the same to all connections at once. Returns early
-    /// with the error if a listener fails.
+    /// notice and drop them. To end them properly, tell the handlers when `shutdown` completes.
+    ///
+    /// Dropping the returned future closes every connection at once, as the end of the grace
+    /// period does. If a listener fails, the server shuts down as if `shutdown` had completed, and
+    /// returns that listener's error.
+    ///
+    /// Unlike [`Server::serve`], this waits for no signal. Pass
+    /// [`shutdown_signal`](crate::shutdown_signal) for the same ones, and spawn
+    /// [`reload_on_hangup`](crate::reload_on_hangup) with [`Server::tls`] beside it, because
+    /// `SIGHUP` otherwise ends the process on Unix.
     pub async fn serve_until<S>(
         self,
         app: S,

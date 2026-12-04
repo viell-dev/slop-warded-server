@@ -13,6 +13,12 @@ Add the dependency:
 warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-alpha.3" }
 ```
 
+The server uses Axum 0.8, and the application has to use it too. Rust treats another version of
+Axum as a separate library: an application on Axum 0.7 would find no `ConnectInfo` in its requests,
+and would not combine with Warded routes or the server's helpers. Update it first, as
+[Axum's changelog](https://github.com/tokio-rs/axum/blob/main/axum/CHANGELOG.md) describes;
+`cargo tree --invert axum` shows which versions a project uses.
+
 Replace the listener and `axum::serve` with `Server`:
 
 ```diff

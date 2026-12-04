@@ -25,6 +25,7 @@ RUST_LOG=info,warded_server=debug,tower_http=debug cargo run
 | `fn(…) -> impl Future … {…}: Service<…>` is not satisfied             | Wrap it: `any(handler)`                                                                  |
 | `Result<PathMatcher, …>: Matcher` is not satisfied                    | Add `?` after `path(…)`                                                                  |
 | `the name get is defined multiple times`                              | `axum::routing` and `matchers` both have it; import one under another name               |
+| `multiple different versions of crate axum` (or `axum_core`)          | The project uses another Axum than 0.8; [update it](./existing-axum.md#serve-it)         |
 | A handler "does not implement `Handler`"                              | Turn on axum's `macros` feature and add `#[axum::debug_handler]` for a better message    |
 
 ## It does not start
@@ -141,14 +142,14 @@ with the reason. Fix the client.
 
 ## A 400 or 500 from an extractor
 
-| Response or log                                                                         | Cause and fix                                                                                                           |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `invalid path: missing field …`                                                         | The fields of the type in `Params` are not the names in the pattern                                                     |
-| `invalid path: invalid type: map, …`                                                    | `Params` takes a struct, also for one capture                                                                           |
-| `invalid path: id: invalid digit found in string`                                       | A capture is not a number. A fixed path such as `/notes/count` goes [above the pattern](./requests.md#declaring-routes) |
-| `Invalid URL: missing field …`, or a 500 with `Wrong number of path arguments for Path` | The handler uses Axum's `Path` in a Warded route; use `Params`                                                          |
-| `Params needs a handler that a Warded route selected`                                   | The handler is in an Axum router; use `Path` there                                                                      |
-| `Missing request extension`                                                             | A test without the server has to insert what it adds; see [testing](./testing.md)                                       |
+| Response or log                                                                         | Cause and fix                                                                                                                                                          |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid path: missing field …`                                                         | The fields of the type in `Params` are not the names in the pattern                                                                                                    |
+| `invalid path: invalid type: map, …`                                                    | `Params` takes a struct, also for one capture                                                                                                                          |
+| `invalid path: id: invalid digit found in string`                                       | A capture is not a number. A fixed path such as `/notes/count` goes [above the pattern](./requests.md#declaring-routes)                                                |
+| `Invalid URL: missing field …`, or a 500 with `Wrong number of path arguments for Path` | The handler uses Axum's `Path` in a Warded route; use `Params`                                                                                                         |
+| `Params needs a handler that a Warded route selected`                                   | The handler is in an Axum router; use `Path` there                                                                                                                     |
+| `Missing request extension`                                                             | A test without the server has to insert what it adds; see [testing](./testing.md). Or the handler uses another Axum than 0.8; [update it](./existing-axum.md#serve-it) |
 
 ## Other 500s
 

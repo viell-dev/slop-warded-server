@@ -14,8 +14,9 @@ use std::time::Duration;
 /// limits.head_timeout = Duration::from_secs(10);
 /// ```
 ///
-/// [`Server::bind`](crate::Server::bind) refuses zeros, timeouts of more than a year, more than
-/// 10 000 concurrent streams, and heads of more than 512 KiB.
+/// [`Server::bind`](crate::Server::bind) refuses zeros, timeouts shorter than a millisecond or
+/// longer than a year, more than 10 000 concurrent streams, and heads of more than 512 KiB. QUIC
+/// counts timeouts in whole milliseconds.
 ///
 /// These bound the transport, not the application. Limit request bodies, handler time and
 /// concurrent handlers with Tower middleware, because a JSON endpoint, an upload and an event
