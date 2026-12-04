@@ -31,6 +31,8 @@ async fn the_pages_mark_where_the_visitor_is() {
     for (uri, current) in [
         ("/", r#"<a href="/" aria-current="page">"#),
         ("/about", r#"<a href="/about" aria-current="page">"#),
+        // `warded_server::app` lets other spellings of a path reach its route.
+        ("/about/", r#"<a href="/about" aria-current="page">"#),
         ("/contact", r#"<a href="/contact" aria-current="page">"#),
     ] {
         let response = send("GET", uri, None).await;

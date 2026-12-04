@@ -1,3 +1,4 @@
+use crate::Paths;
 use axum::{
     body::Body,
     error_handling::HandleError,
@@ -8,14 +9,17 @@ use axum::{
 use percent_encoding::percent_decode_str;
 use serde::de::DeserializeOwned;
 use std::convert::Infallible;
-use tower::Service;
+use tower::{Service, util::MapRequest};
 use warded::{Captures, DispatchError, MatchError};
 
 /// Turn Warded routes into an Axum router that a [`Server`](crate::Server) can serve.
 ///
+/// Before the routes see a request, its path is folded by every rule of [`Paths`]: `/notes/`,
+/// `/notes//` and `/%6Eotes` reach a route for `/notes`. [`app_with`] takes other rules.
+///
 /// A routing error becomes a response: 400 when a route declared a malformed header to be an
 /// error, and 500 otherwise, with the reason logged. Add layers to the returned router for
-/// middleware that should also see unmatched requests.
+/// middleware that should also see unmatched requests. They see the path as the client sent it.
 ///
 /// ```
 /// use warded_server::{axum::{Router, routing::any}, warded::{self, Matcher, matchers}};
@@ -37,7 +41,31 @@ where
         + 'static,
     R::Future: Send + 'static,
 {
-    axum::Router::new().fallback_service(HandleError::new(routes, respond))
+    app_with(routes, Paths::default())
+}
+
+/// [`app`] with other rules for folding paths, such as [`Paths::exact`] for none.
+///
+/// ```
+/// use warded_server::{Paths, axum::routing::any, warded::{Router, matchers::exact_path}};
+///
+/// // Only this spelling reaches the route.
+/// let routes = Router::new().route(exact_path("/notes/"), any(|| async { "notes" }));
+/// let app = warded_server::app_with(routes, Paths::exact());
+/// # let _: warded_server::axum::Router = app;
+/// ```
+pub fn app_with<R>(routes: R, paths: Paths) -> axum::Router
+where
+    R: Service<Request, Response = Response<Body>, Error = DispatchError<Infallible>>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    R::Future: Send + 'static,
+{
+    let routes = HandleError::new(routes, respond);
+    let fold = move |request: Request| paths.fold_request(request);
+    axum::Router::new().fallback_service(MapRequest::new(routes, fold))
 }
 
 async fn respond(error: DispatchError<Infallible>) -> StatusCode {

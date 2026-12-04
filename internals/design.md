@@ -201,6 +201,34 @@ the application and Warded see a well-formed head on every protocol.
   What the libraries drop before the server sees it, such as a fragment or an h3 `:status` field,
   cannot be checked; the [limits](../docs/limits.md) list it.
 
+## Spellings of a path are folded in `app`
+
+Warded matches raw paths exactly, and keeps doing so in 0.1 (router issue
+[55](https://github.com/viell-dev/slop-warded-router/issues/55)). The owner asked for the server to
+tolerate what web servers commonly tolerate, each rule on by default and switchable
+([#47](https://github.com/viell-dev/slop-warded-server/issues/47)). `Paths` holds those rules.
+
+- **In `app`, not in `Server`.** A project's own tests send requests to the router that `app`
+  returns, so they see what the server would serve. An existing Axum application served without
+  Warded keeps its paths, which may have routes that end in `/`. Middleware on that router sees the
+  path as sent, so `DefaultMiddleware` logs what the client asked for.
+- **Rewritten, not redirected.** Every method behaves alike, an API client that follows no
+  redirects still gets its answer, and a location built from the request's path cannot lead to
+  another host (`//example.com` or `/\example.com`, see router PR
+  [65](https://github.com/viell-dev/slop-warded-router/pull/65)). A redirect for one URL per page
+  is a rule that can be added later.
+- **Dot segments are resolved, not refused.** nginx and Apache resolve them, Go's `ServeMux`
+  redirects to the resolved path, and browsers send none. Resolving before the routes is safe, since the routes and the destination see
+  the same path; refusing would only matter where they could differ.
+- **The rules and their order** follow nginx's and Go's cleaning: escapes of unreserved characters
+  first, so that `%2e%2e` is a dot segment as browsers read it, then dot segments, then repeated
+  slashes, then the trailing slash. Repeated slashes merge before `..` removes a segment, so
+  `/a//../b` is `/b`, as Go's `path.Clean` makes it. Routes of Express, ASP.NET Core and Rails
+  match with or without a slash at the end. Letter case and `\` are left alone: nginx, Apache and
+  Go keep both.
+- **A malformed `%` leaves the escapes alone**, since decoding around it could make an escape that
+  the client did not send, such as `%41` from `%%34%31`, which a destination would decode again.
+
 ## Choices that are easy to undo by accident
 
 - **Responses are finished for each connection**, in `src/context.rs`, outside all layers: the content

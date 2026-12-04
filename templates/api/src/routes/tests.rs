@@ -29,6 +29,10 @@ async fn notes_can_be_created_read_and_deleted() {
     assert_eq!(created, (StatusCode::CREATED, note.clone()));
     let listed = send(&app, "GET", "/notes", None).await;
     assert_eq!(listed, (StatusCode::OK, json!([note.clone()])));
+    // `warded_server::app` lets other spellings of a path, such as with a slash at the end, reach
+    // its route.
+    let listed = send(&app, "GET", "/notes/", None).await;
+    assert_eq!(listed, (StatusCode::OK, json!([note.clone()])));
     let shown = send(&app, "GET", "/notes/1", None).await;
     assert_eq!(shown, (StatusCode::OK, note));
     let removed = send(&app, "DELETE", "/notes/1", None).await;

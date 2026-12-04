@@ -100,7 +100,11 @@ Check in this order:
 
 ## A 404 that should not be
 
-- **The path differs**, often by a slash at the end. Paths match exactly.
+- **The path differs** in letter case, or by an escape such as `%2F`. `warded_server::app` folds a
+  slash at the end, repeated slashes, dot segments and escapes of letters and digits before the
+  routes, and nothing else; see [spellings of a path](./requests.md#spellings-of-a-path). A route
+  declared with a slash at the end, as in `exact_path("/notes/")`, is never selected while that rule
+  is on.
 - **The method differs.** `get()` does not include HEAD; browsers and monitors send it. Use
   `get().or(head())`.
 - **A condition on the version or a header failed.** Such routes are skipped, and another may
