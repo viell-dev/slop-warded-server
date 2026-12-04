@@ -78,7 +78,7 @@ impl Authority {
     }
 
     pub fn tls(&self) -> Tls {
-        Tls::pem_files(self.chain(), self.key()).unwrap()
+        Tls::from_pem_files(self.chain(), self.key()).unwrap()
     }
 
     pub fn client_config(&self, protocol: &[u8]) -> ClientConfig {

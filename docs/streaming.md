@@ -61,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn({
         let stopping = stopping.clone();
         async move {
-            warded_server::shutdown().await;
+            warded_server::shutdown_signal().await;
             stopping.cancel();
         }
     });

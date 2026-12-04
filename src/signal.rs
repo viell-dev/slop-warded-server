@@ -7,13 +7,16 @@ use crate::Tls;
 /// On Unix that is Ctrl+C (`SIGINT`) or `SIGTERM`. On Windows it is Ctrl+C, Ctrl+Break, closing
 /// the console, or system shutdown.
 ///
-/// Any number of tasks can wait for it, also beside [`Server::serve`](crate::Server::serve).
+/// Waiting for it stops nothing by itself. Pass it to
+/// [`BoundServer::serve_until`](crate::BoundServer::serve_until), or end your own tasks when it
+/// completes. Any number of tasks can wait for it, also beside
+/// [`Server::serve`](crate::Server::serve), which waits for the same signals.
 ///
 /// # Panics
 ///
 /// When the operating system refuses to report signals, because the server could then only be
 /// stopped by killing it.
-pub async fn shutdown() {
+pub async fn shutdown_signal() {
     ShutdownSignals::new().next().await;
 }
 

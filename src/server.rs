@@ -26,7 +26,7 @@ const ALT_SVC_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 ///
 /// # async fn run() -> Result<(), warded_server::Error> {
 /// let app = Router::new().route("/", get(|| async { "Hello" }));
-/// Server::new(Tls::pem_files("fullchain.pem", "privkey.pem")?)
+/// Server::new(Tls::from_pem_files("fullchain.pem", "privkey.pem")?)
 ///     .https("[::]:443".parse().unwrap())
 ///     .redirect_http("[::]:80".parse().unwrap())
 ///     .serve(app)
