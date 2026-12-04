@@ -24,15 +24,17 @@ use tower_http::services::ServeDir;
 /// also when the directory has an `index.html`: ask for that by its name. `ServeDir` alone would
 /// redirect to the path with a slash, without the prefix, which leads to another page.
 ///
-/// ```
+// The example uses Warded routes, so it only runs with them.
+#[cfg_attr(feature = "warded", doc = "```")]
+#[cfg_attr(not(feature = "warded"), doc = "```ignore")]
+/// use axum::{handler::HandlerWithoutStateExt, http::StatusCode};
 /// use warded_server::{
 ///     StaticFiles,
-///     axum::handler::HandlerWithoutStateExt,
 ///     warded::{Matcher, Router, matchers::{get, head, path}},
 /// };
 ///
-/// async fn not_found() -> (warded_server::axum::http::StatusCode, &'static str) {
-///     (warded_server::axum::http::StatusCode::NOT_FOUND, "There is no such page.")
+/// async fn not_found() -> (StatusCode, &'static str) {
+///     (StatusCode::NOT_FOUND, "There is no such page.")
 /// }
 ///
 /// # fn main() -> Result<(), warded_server::warded::DefinitionError> {
@@ -181,10 +183,8 @@ mod spa {
     /// `Vary: accept`.
     ///
     /// ```
-    /// use warded_server::{
-    ///     SinglePageApp,
-    ///     axum::{Json, Router, routing::get},
-    /// };
+    /// use axum::{Json, Router, routing::get};
+    /// use warded_server::SinglePageApp;
     ///
     /// let api = Router::new().route("/api/hello", get(|| async { Json("hello") }));
     /// let app: Router = SinglePageApp::new("web/dist").api("/api", api).into_router();

@@ -22,7 +22,8 @@ const ALT_SVC_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// [development address](Server::development) are optional.
 ///
 /// ```no_run
-/// use warded_server::{Server, Tls, axum::{Router, routing::get}};
+/// use axum::{Router, routing::get};
+/// use warded_server::{Server, Tls};
 ///
 /// # async fn run() -> Result<(), warded_server::Error> {
 /// let app = Router::new().route("/", get(|| async { "Hello" }));
