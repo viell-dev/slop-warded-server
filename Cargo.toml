@@ -93,7 +93,7 @@ tracing-subscriber = "0.3"
 
 [[example]]
 name = "hello"
-required-features = ["self-signed", "warded"]
+required-features = ["logging", "self-signed", "warded"]
 
 [[test]]
 name = "development"
