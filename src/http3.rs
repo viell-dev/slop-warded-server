@@ -65,8 +65,7 @@ pub(crate) fn endpoint(
 ) -> Result<quinn::Endpoint, Error> {
     // `max_early_data_size` stays 0: a replayed 0-RTT request could repeat its effects.
     let config = tls.config(&[b"h3"], &[&rustls::version::TLS13])?;
-    let config = QuicServerConfig::try_from(config)
-        .map_err(|error| Error::Tls(rustls::Error::General(error.to_string())))?;
+    let config = QuicServerConfig::try_from(config).map_err(Error::tls)?;
     let mut config = quinn::ServerConfig::with_crypto(Arc::new(config));
     let mut transport = quinn::TransportConfig::default();
     transport

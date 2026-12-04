@@ -173,7 +173,7 @@ impl Server {
     pub fn bind(self) -> Result<BoundServer, Error> {
         self.limits.validate()?;
         if let Some(address) = self.development.filter(|address| !is_loopback(*address)) {
-            return Err(Error::Development { address });
+            return Err(Error::DevelopmentAddress { address });
         }
         let (https, quic) = self.bind_https()?;
         let http = self
