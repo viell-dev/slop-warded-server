@@ -39,7 +39,8 @@ const version = /^version = "([^"]+)"$/m.exec(manifest)?.[1];
 if (!version) throw new Error("Cargo.toml names no package version");
 
 const repository = "https://github.com/viell-dev/slop-warded-server";
-// The Pages workflow adds rustdoc for the same commit, because no version is on docs.rs.
+// The Pages workflow adds rustdoc for the same commit, so that the guides and the API reference
+// on the site describe one release; docs.rs has one per version published on crates.io.
 const api = `https://viell-dev.github.io${base}api/warded_server/`;
 
 type Item = { text: string; link: string };

@@ -148,18 +148,29 @@ async fn a_refused_capture_is_named() {
 /// Routes that answer with the path and query they see, and middleware that adds the path that it
 /// sees in a field.
 fn folding_app(paths: Paths) -> axum::Router {
+    use axum::extract::OriginalUri;
+
+    // Handlers see the folded path, and `OriginalUri` the one that was sent.
     let seen = |route: &'static str| {
-        any(move |uri: axum::http::Uri| async move {
-            format!("{route} {}", uri.path_and_query().unwrap())
-        })
+        any(
+            move |OriginalUri(sent): OriginalUri, uri: axum::http::Uri| async move {
+                (
+                    [("original", sent.path().to_owned())],
+                    format!("{route} {}", uri.path_and_query().unwrap()),
+                )
+            },
+        )
+    };
+    let order = |OriginalUri(sent): OriginalUri, Params(order): Params<Order>| async move {
+        (
+            [("original", sent.path().to_owned())],
+            format!("order {}", order.id),
+        )
     };
     let routes = Router::new()
         .route(exact_path("/notes"), seen("notes"))
         .route(exact_path("/notes/"), seen("notes/"))
-        .route(
-            path("/orders/{id}").unwrap(),
-            any(|Params(order): Params<Order>| async move { format!("order {}", order.id) }),
-        )
+        .route(path("/orders/{id}").unwrap(), any(order))
         .fallback(seen("none"));
     let sent = axum::middleware::from_fn(|request: Request, next: axum::middleware::Next| {
         let sent = HeaderValue::from_str(request.uri().path()).unwrap();
@@ -201,8 +212,15 @@ async fn paths_are_folded_before_the_routes_on_every_protocol() {
         ] {
             let response = client.get(sent).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK, "{version:?} {sent}");
-            // Middleware on the router that `app_with` returns sees what the client sent.
-            assert_eq!(response.headers()["sent"], sent.split('?').next().unwrap());
+            // Middleware on the router that `app_with` returns sees what the client sent, and so
+            // does `OriginalUri`.
+            let sent_path = sent.split('?').next().unwrap();
+            assert_eq!(response.headers()["sent"], sent_path, "{version:?} {sent}");
+            assert_eq!(
+                response.headers()["original"],
+                sent_path,
+                "{version:?} {sent}"
+            );
             assert_eq!(
                 text(response).await.unwrap(),
                 expected,
