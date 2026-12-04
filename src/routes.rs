@@ -136,7 +136,9 @@ where
                 percent_decode_str(value)
                     .decode_utf8()
                     .map(|value| (name, value))
-                    .map_err(|_| ParamsRejection::Invalid(format!("`{name}` is not UTF-8")))
+                    .map_err(|_| ParamsRejection::Invalid {
+                        reason: format!("`{name}` is not UTF-8"),
+                    })
             })
             .collect::<Result<_, _>>()?;
         let query =
@@ -147,12 +149,16 @@ where
             .map_err(|error| {
                 // Fields of `T` that are no captures of the route also end up here.
                 tracing::debug!(%error, ?pairs, "Params could not read the captures");
-                ParamsRejection::Invalid(error.to_string())
+                ParamsRejection::Invalid {
+                    reason: error.to_string(),
+                }
             })
     }
 }
 
 /// Why [`Params`] refused a request.
+///
+/// `Invalid` can gain fields, so match it with `..`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ParamsRejection {
@@ -160,8 +166,12 @@ pub enum ParamsRejection {
     #[error("no Warded route selected this handler")]
     NoRoute,
     /// The captured values do not form the expected type.
-    #[error("invalid path: {0}")]
-    Invalid(String),
+    #[error("invalid path: {reason}")]
+    #[non_exhaustive]
+    Invalid {
+        /// Which capture did not fit, and why, for people.
+        reason: String,
+    },
 }
 
 impl ParamsRejection {
@@ -170,7 +180,7 @@ impl ParamsRejection {
     pub fn status(&self) -> StatusCode {
         match self {
             Self::NoRoute => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Invalid(_) => StatusCode::BAD_REQUEST,
+            Self::Invalid { .. } => StatusCode::BAD_REQUEST,
         }
     }
 }
@@ -179,7 +189,7 @@ impl IntoResponse for ParamsRejection {
     fn into_response(self) -> Response {
         match self {
             Self::NoRoute => self.status().into_response(),
-            Self::Invalid(_) => (self.status(), format!("{self}\n")).into_response(),
+            Self::Invalid { .. } => (self.status(), format!("{self}\n")).into_response(),
         }
     }
 }

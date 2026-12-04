@@ -63,7 +63,7 @@ pub struct PathParams<T>(pub T);
 impl From<ParamsRejection> for Problem {
     fn from(rejection: ParamsRejection) -> Self {
         match rejection {
-            ParamsRejection::Invalid(_) => Self::new(rejection.status(), rejection.to_string()),
+            ParamsRejection::Invalid { .. } => Self::new(rejection.status(), rejection.to_string()),
             // A mistake in the routes, which the log explains.
             _ => Self::new(rejection.status(), "something went wrong"),
         }
