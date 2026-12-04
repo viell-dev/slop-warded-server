@@ -25,6 +25,19 @@ local_checksum=$3
 index_body="$(mktemp)"
 trap 'rm -f -- "$index_body"' EXIT
 
+# Writes an outcome to the log, on standard error with --error, and to the run's summary.
+report() {
+    if [[ "$1" == --error ]]; then
+        shift
+        echo "$*" >&2
+    else
+        echo "$*"
+    fi
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        echo "$*" >> "$GITHUB_STEP_SUMMARY"
+    fi
+}
+
 # Prints the version's checksum, "missing" when the crate lacks the version, or "absent" when the
 # index has no file for the crate, which means crates.io has no crate of that name.
 index_checksum() {
@@ -77,14 +90,14 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
     case "$published_checksum" in
         absent | missing) ;;
         "$local_checksum")
-            echo "Verified $crate $version at crates.io with SHA-256 $published_checksum"
+            report "Verified $crate $version at crates.io with SHA-256 $published_checksum"
             if [[ "$mode" == check ]]; then
                 echo 'published=true' >> "$GITHUB_OUTPUT"
             fi
             exit 0
             ;;
         *)
-            echo "$crate $version already has a different checksum: $published_checksum" >&2
+            report --error "$crate $version already has a different checksum: $published_checksum"
             exit 1
             ;;
     esac
@@ -94,10 +107,7 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
             message="crates.io has no $crate yet, and nothing was uploaded. The owner uploads"
             message+=" the first version, whose package has SHA-256 $local_checksum, as"
             message+=" $first_version describes. Then run this workflow again to verify it."
-            echo "$message" >&2
-            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-                echo "$message" >> "$GITHUB_STEP_SUMMARY"
-            fi
+            report --error "$message"
             exit 1
         fi
         echo "$crate $version is absent from the index"
@@ -109,5 +119,5 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
     fi
 done
 
-echo "$crate $version did not appear in a readable index after publishing" >&2
+report --error "$crate $version did not appear in a readable index after publishing"
 exit 1

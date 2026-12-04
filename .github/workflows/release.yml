@@ -2,12 +2,12 @@ name: Release
 
 # Pushing an unprefixed version tag publishes that tag's commit on crates.io as warded-server,
 # through Trusted Publishing; internals/release.md describes the procedure. verify checks the tag,
-# its commit and CI on main. package builds and tests the package, which runs the dependencies'
-# build scripts, so it may not request a registry token. publish, the only job in the crates-io
-# environment and the only one that may, packages the commit again without building anything,
-# requires the same bytes, and uploads them only when the index lacks the version. While
-# Cargo.toml sets publish = false, the run stops after verify. crates.io takes the first version
-# only from the owner's upload, so until then publish stops before authenticating.
+# its commit and CI on main, which tested that commit. package builds the packaged source, which
+# runs the dependencies' build scripts, so it may not request a registry token. publish, the only
+# job in the crates-io environment and the only one that may, packages the commit again without
+# building anything, requires the same bytes, and uploads them only when the index lacks the
+# version. While Cargo.toml sets publish = false, the run stops after verify. crates.io takes the
+# first version only from the owner's upload, so until then publish stops before authenticating.
 on:
   push:
     tags:
@@ -69,7 +69,9 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install
-      - name: Build, test and hash the Cargo package
+      # cargo package builds the source extracted from the archive, as a user's build would; it
+      # does not run tests, which CI ran on this commit.
+      - name: Build and hash the Cargo package
         id: package
         run: |
           cargo --version

@@ -20,9 +20,11 @@ removes it, and the owner uploads that [first version](#the-first-version).
 3. Have the changes since the previous release reviewed independently, and settle the findings.
 4. After the pull request is merged and CI has passed on `main`, tag exactly that commit, check it
    with the release gate, and push the tag, as [below](#tag-the-release).
-5. Wait for the [release workflow](#the-release-workflow) that the tag starts, which publishes the
-   version on crates.io. The first version needs [the owner's upload](#the-first-version). Then
-   [verify the publication](#verify-the-publication).
+5. Wait for the [release workflow](#the-release-workflow) that the tag starts. While `Cargo.toml`
+   sets `publish = false`, its summary says that it published nothing; go on to the next step.
+   Otherwise it publishes the version on crates.io: the first version needs
+   [the owner's upload](#the-first-version), and every version is then
+   [verified](#verify-the-publication) before the next step.
 6. Create the GitHub release from the tag, marked as a prerelease, with the changelog section.
 7. Run the Pages workflow on `main` with the tag: `gh workflow run pages.yml -f tag=<version>`. Check
    `version.json`, the guides and the API reference on the site.
@@ -64,8 +66,9 @@ registry token is stored anywhere. Its jobs:
   must reach. The latest push or manual CI run on `main` for that commit must have succeeded, with
   its `ci` job in that attempt; runs for pull requests and other commits do not count. While
   `Cargo.toml` sets `publish = false`, the run ends here, and its summary says so.
-- **package** builds and tests the package with the toolchain in `rust-toolchain.toml`, and writes
-  its SHA-256 to the run's summary.
+- **package** builds the source extracted from the package, as a user's build would, with the
+  toolchain in `rust-toolchain.toml`, and writes the package's SHA-256 to the run's summary. It runs
+  no tests: CI ran them on the same commit, which **verify** requires.
 - **publish** is the only job in the `crates-io` environment, and the only one that may request a
   registry token. It packages the commit again without building it, so that no dependency's build
   script runs where a token can be requested, and requires the same SHA-256. Before authenticating,
@@ -125,7 +128,8 @@ These steps need Linux, Git, rustup and the crates.io account that publishes `wa
    ```
 
    `git rev-parse` must print `<commit>`, and `sha256sum` must print `<sha256>`: the package that
-   the release run built and tested. If either differs, stop and say so in the issue.
+   the release run built, from the commit that CI tested. If either differs, stop and say so in
+   the issue.
 
 2. Create a token at <https://crates.io/settings/tokens/new> with the `publish-new` scope, limited
    to the crate `warded-server`, and a short expiry, such as the next day. In the same directory,
