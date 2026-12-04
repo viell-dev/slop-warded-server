@@ -9,11 +9,13 @@
 
 use axum::{Extension, http::Version, routing::any};
 use serde::Deserialize;
-use warded::{
-    Matcher, Router, TransportSecurity,
-    matchers::{exact_path, get, path, version},
+use warded_server::{
+    Params, Server,
+    warded::{
+        Matcher, Router, TransportSecurity,
+        matchers::{exact_path, get, path, version},
+    },
 };
-use warded_server::{Params, Server};
 
 #[derive(Deserialize)]
 struct Greeting {
@@ -30,7 +32,9 @@ async fn greet(Params(greeting): Params<Greeting>) -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt::init();
+    warded_server::init_logging();
+
+    // Routes are tried in order, and the first whose conditions all hold gets the request.
     let routes = Router::new()
         .route(
             exact_path("/").and(version(Version::HTTP_3)),
@@ -38,6 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(get().and(exact_path("/")), any(home))
         .route(get().and(path("/hello/{name}")?), any(greet));
+
     Server::from_env()?
         .serve(warded_server::app(routes))
         .await?;
