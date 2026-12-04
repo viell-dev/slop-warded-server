@@ -11,7 +11,8 @@ readme = "README.md"
 keywords = ["http", "http3", "server", "tower", "axum"]
 categories = ["web-programming::http-server"]
 include = ["/src/", "/examples/", "/tests/", "/README.md", "/LICENSE-*"]
-# No package registry is an agreed distribution channel yet.
+# crates.io is agreed from the first beta, not before it:
+# https://github.com/viell-dev/slop-warded-server/issues/9
 publish = false
 
 [package.metadata.docs.rs]

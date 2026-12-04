@@ -1,8 +1,14 @@
 # Releases
 
-Releases are Git tags with a GitHub release; no package registry is an agreed channel. Versions are
-SemVer prereleases without a `v` prefix, and alpha lasts while features, configuration or templates
-still change.
+Releases are Git tags with a GitHub release. Versions are SemVer prereleases without a `v` prefix,
+and alpha lasts while features, configuration or templates still change.
+
+The owner agreed the goal of the first stable release, and the conditions for beta, RC and stable,
+in [#24](https://github.com/viell-dev/slop-warded-server/issues/24); a change to them is the owner's
+scope decision. [#50](https://github.com/viell-dev/slop-warded-server/issues/50) tracks those for
+beta. From the first beta, the crate is also published on crates.io as `warded-server`
+([#9](https://github.com/viell-dev/slop-warded-server/issues/9)), which needs a release workflow
+that does not exist yet and the owner's first upload.
 
 1. On a branch, set the version in `Cargo.toml` and in the root package's entry in `Cargo.lock`, in
    the `tag` of every `templates/*/Cargo.toml.liquid`, in the README and on the site's pages. Give

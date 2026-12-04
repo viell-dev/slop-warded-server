@@ -14,9 +14,11 @@ agents; useful verification and honest compatibility claims are essential.
   documentation for hosting, databases and frameworks
   ([#31](https://github.com/viell-dev/slop-warded-server/issues/31)). Certificates come from
   existing tools such as Certbot ([#4](https://github.com/viell-dev/slop-warded-server/issues/4)).
-  A template for another framework or ecosystem waits for the owner's decision
-  ([#20](https://github.com/viell-dev/slop-warded-server/issues/20),
-  [#22](https://github.com/viell-dev/slop-warded-server/issues/22)).
+  The first stable release keeps the `minimal`, `api` and `website` templates, and a `leptos`
+  template waits until after it ([#22](https://github.com/viell-dev/slop-warded-server/issues/22),
+  [#19](https://github.com/viell-dev/slop-warded-server/issues/19)). A template for another
+  framework or ecosystem needs the owner's decision
+  ([#20](https://github.com/viell-dev/slop-warded-server/issues/20)).
 - A synthetic request with an HTTP version set is a router unit test, not transport evidence. Claims
   about HTTP/1.1, HTTP/2 or HTTP/3 need a real connection of that kind.
 - Defects found in Warded go to [its issues](https://github.com/viell-dev/slop-warded-router/issues),
