@@ -528,6 +528,13 @@ async fn folding_meets_redirects_to_a_slash_and_guards_outside_app() {
     let mut paths = Paths::default();
     paths.trim_trailing_slash = false;
     let served = app_with(files(), paths);
+    assert_eq!(
+        status(&served, "/docs").await,
+        (
+            StatusCode::TEMPORARY_REDIRECT,
+            Some(HeaderValue::from_static("/docs/"))
+        )
+    );
     assert_eq!(status(&served, "/docs/").await, (StatusCode::OK, None));
 
     async fn guard(request: Request<Body>, next: axum::middleware::Next) -> Response {
@@ -536,7 +543,15 @@ async fn folding_meets_redirects_to_a_slash_and_guards_outside_app() {
         }
         next.run(request).await
     }
-    let routes = || Router::new().route(exact_path("/admin"), axum_get(|| async { "admin" }));
+    let admin = || axum_get(|| async { "admin" });
+    let routes = || Router::new().route(exact_path("/admin"), admin());
+    let sent = [
+        "/admin",
+        "//admin",
+        "/%61dmin",
+        "/public/../admin",
+        "/./admin",
+    ];
     let guarded = app(routes()).layer(axum::middleware::from_fn(guard));
     assert_eq!(status(&guarded, "/admin").await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(status(&guarded, "//admin").await.0, StatusCode::OK);
@@ -544,13 +559,19 @@ async fn folding_meets_redirects_to_a_slash_and_guards_outside_app() {
     let guarded = app(routes())
         .layer(axum::middleware::from_fn(guard))
         .layer(MapRequestLayer::new(move |request| paths.fold(request)));
-    for uri in [
-        "/admin",
-        "//admin",
-        "/%61dmin",
-        "/public/../admin",
-        "/./admin",
-    ] {
+    for uri in sent {
+        assert_eq!(
+            status(&guarded, uri).await.0,
+            StatusCode::UNAUTHORIZED,
+            "{uri}"
+        );
+    }
+    // On the destination, the guard sees the folded path.
+    let guarded = app(Router::new().route(
+        exact_path("/admin"),
+        admin().layer(axum::middleware::from_fn(guard)),
+    ));
+    for uri in sent {
         assert_eq!(
             status(&guarded, uri).await.0,
             StatusCode::UNAUTHORIZED,

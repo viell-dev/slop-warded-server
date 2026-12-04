@@ -31,7 +31,9 @@ middleware = [
     "tower-http/trace",
 ]
 self-signed = ["dep:rcgen"]
+# original-uri: the router that app returns records the path as sent, which Paths documents.
 warded = [
+    "axum/original-uri",
     "dep:form_urlencoded",
     "dep:percent-encoding",
     "dep:serde",

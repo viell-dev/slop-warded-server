@@ -145,10 +145,12 @@ their case, because `/Notes` and `/notes` can name different things. The query s
 sent. This is often called path normalization.
 
 Routes, handlers and `Params` all see the folded path, so declare routes in the spelling that the
-rules leave as it is: no slash at the end, no `//`, no `.` or `..` segments, letters, digits, `-`,
-`.`, `_` and `~` unescaped, and other escapes with upper-case digits, as in `/caf%C3%A9`. A route
-for `/notes/` or `/caf%c3%a9` is never selected while the rules are on. To read the path as the
-client sent it, use Axum's `OriginalUri`.
+rules leave as it is: no slash at the end other than the path `/` itself, no `//`, no `.` or `..`
+segments, letters, digits, `-`, `.`, `_` and `~` unescaped, and other escapes with upper-case
+digits, as in `/caf%C3%A9`, unless the segment has a `%` that begins no escape. A route for
+`/notes/` or `/caf%c3%a9` is never selected while the rules are on. To read the path as the client
+sent it, use Axum's `OriginalUri`, which the router that `app` returns records as the request
+enters it.
 
 Middleware that you add to the router that `app` returns runs before the folding and sees the path
 as the client sent it, and so do the logs of [`DefaultMiddleware`](./middleware.md). Middleware

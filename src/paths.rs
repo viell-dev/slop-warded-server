@@ -9,8 +9,8 @@ use std::borrow::Cow;
 /// Warded compares paths exactly, as the client sent them, so a route for `/notes` does not answer
 /// `/notes/`. Web servers commonly accept such spellings, and so does `app`, with each rule below
 /// on by default. Routes, handlers and extractors such as [`Params`](crate::Params) all see the
-/// folded path; Axum's `OriginalUri` keeps the path as the client sent it. The query is never
-/// changed.
+/// folded path. Axum's `OriginalUri`, which the router that `app` returns records as a request
+/// enters it, keeps the path as the client sent it. The query is never changed.
 ///
 /// | Rule                   | Sent             | Seen       |
 /// | ---------------------- | ---------------- | ---------- |
@@ -24,9 +24,10 @@ use std::borrow::Cow;
 /// escapes become upper-case. A `\` stays a `\`.
 ///
 /// Declare routes with paths that the rules leave as they are: under the default rules, no slash at
-/// the end, no `//`, no `.` or `..` segments, letters, digits, `-`, `.`, `_` and `~` unescaped, and
-/// other escapes with upper-case digits, as in `/caf%C3%A9`. A route for `/notes/` or `/caf%c3%a9`
-/// is never selected, because no request reaches the routes with that path.
+/// the end other than the path `/` itself, no `//`, no `.` or `..` segments, letters, digits, `-`,
+/// `.`, `_` and `~` unescaped, and other escapes with upper-case digits, as in `/caf%C3%A9`, unless
+/// the segment has a `%` that begins no escape. A route for `/notes/` or `/caf%c3%a9` is never
+/// selected, because no request reaches the routes with that path.
 ///
 /// Middleware on the router that `app` returns runs before the folding, and sees the path as the
 /// client sent it. Middleware that decides by the path, such as a guard for `/admin`, belongs on
@@ -328,6 +329,7 @@ mod tests {
             (only(|p| p.decode_unreserved = true), "/%61%/%61", "/%61%/a"),
             (only(|p| p.decode_unreserved = true), "/%61%6", "/%61%6"),
             (only(|p| p.decode_unreserved = true), "/%61%g1", "/%61%g1"),
+            (only(|p| p.decode_unreserved = true), "/%61%+1", "/%61%+1"),
             // Dot segments resolve, also escaped, and never above the top.
             (only(|p| p.resolve_dot_segments = true), "/a/./b", "/a/b"),
             (only(|p| p.resolve_dot_segments = true), "/a/x/../b", "/a/b"),
@@ -411,9 +413,11 @@ mod tests {
         let mut decoded = Vec::with_capacity(bytes.len());
         let mut index = 0;
         while index < bytes.len() {
+            // `from_str_radix` alone would take a sign, as in `%+1`.
             let escape = (bytes[index] == b'%')
                 .then(|| path.get(index + 1..index + 3))
                 .flatten()
+                .filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()))
                 .and_then(|digits| u8::from_str_radix(digits, 16).ok());
             if let Some(byte) = escape {
                 decoded.push(byte);
@@ -424,6 +428,24 @@ mod tests {
             }
         }
         decoded
+    }
+
+    /// A segment's dots, when it is `.` or `..` with each dot plain or escaped, written plainly; on
+    /// its own, so that a fault in `dot_segment` cannot hide in the check of it.
+    fn plain_dots(segment: &str) -> Option<&'static str> {
+        match segment.to_ascii_lowercase().as_str() {
+            "." | "%2e" => Some("."),
+            ".." | ".%2e" | "%2e." | "%2e%2e" => Some(".."),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_oracles_read_what_they_are_given() {
+        assert_eq!(decoded("/%+1%2f%6"), b"/%+1/%6");
+        assert_eq!(plain_dots("%2E."), Some(".."));
+        assert_eq!(plain_dots("..."), None);
+        assert_eq!(remove_dot_segments("/a//../b/./c/.."), "/a/b/");
     }
 
     /// RFC 3986 section 5.2.4, on a path whose dot segments are written with plain dots.
@@ -544,10 +566,7 @@ mod tests {
                 if *rules == only_dot_segments {
                     let plain: Vec<_> = path[1..]
                         .split('/')
-                        .map(|segment| match dot_segment(segment) {
-                            Some(count) => ".".repeat(count),
-                            None => segment.to_owned(),
-                        })
+                        .map(|segment| plain_dots(segment).unwrap_or(segment))
                         .collect();
                     let expected = remove_dot_segments(&format!("/{}", plain.join("/")));
                     assert_eq!(once, expected, "{path}");
