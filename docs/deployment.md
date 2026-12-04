@@ -6,7 +6,7 @@ description: "Run the server for others: build it, then run it under systemd or 
 
 A project builds to one program. To run it for others, it needs a [certificate](./certificates.md),
 its [addresses](./configuration.md#addresses), and open ports. Read [limits](./limits.md) first:
-this is an alpha.
+this is a beta.
 
 ## Build it
 

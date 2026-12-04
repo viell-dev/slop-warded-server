@@ -31,7 +31,7 @@ JavaScript and calls the API.
   proxy that terminates the connection leaves the app with the proxy's HTTP version.
   `SinglePageApp` keeps API 404s separate from the page fallback.
 
-Warded Server is an alpha. HTTP/3 uses an experimental library with [known
+Warded Server is a beta. HTTP/3 uses an experimental library with [known
 weaknesses](./limits.md#http-3). Keep it off the open internet. It serves files from where the
 program runs. A CDN can serve them from locations closer to visitors. Warded Server requires you
 to provide and renew [certificates](./certificates.md) for deployment

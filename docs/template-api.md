@@ -13,7 +13,7 @@ See [what you need](./getting-started.md#what-you-need) for Rust, a C compiler,
 `cargo-generate` and the shell to run the commands in.
 
 ```sh
-cargo generate viell-dev/slop-warded-server templates/api --tag 0.1.0-alpha.3 --name my-api
+cargo generate viell-dev/slop-warded-server templates/api --tag 0.1.0-beta.1 --name my-api
 cd my-api
 cargo run
 ```
@@ -129,7 +129,7 @@ Run `cargo test` to check creating, reading and deleting notes, the endpoint lis
 responses. See [Testing](./testing.md) for more ways to check the application.
 
 Run `cargo build --release` to build the program. Replace the example in-memory store before
-you need notes to survive a restart. Run this alpha on your own computer or a private network
+you need notes to survive a restart. Run this beta on your own computer or a private network
 whose users you trust. Keep it off public sites and read the [limits](./limits.md) before deploying.
 [Deployment](./deployment.md) covers starting the binary and setting its addresses.
 [Certificates](./certificates.md) explains how to get and configure a trusted certificate.
