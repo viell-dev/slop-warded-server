@@ -27,7 +27,8 @@ warded-server = "=0.1.0-beta.1"
 warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.1" }
 ```
 
-The server brings the version of Warded that it was tested with: 0.1.0-rc.1.
+The server depends on Warded 0.1, from 0.1.0, so `cargo update` brings Warded's 0.1.x fixes without
+a new server release.
 
 ## What a version covers
 

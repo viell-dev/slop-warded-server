@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Any prerelease may break compatibility.
 
+## Unreleased
+
+- **Warded 0.1.0**, its first stable release, in place of 0.1.0-rc.1, whose source it shares apart
+  from the version ([#57](https://github.com/viell-dev/slop-warded-server/issues/57)). The server
+  requires `0.1.0` rather than exactly `=0.1.0-rc.1`, so `cargo update` brings Warded's 0.1.x fixes,
+  and a project's own `warded = "0.1"` dependency is the same library as `warded_server::warded`.
+
 ## 0.1.0-beta.1 - 2026-12-04
 
 The first beta: the features agreed for 0.1.0 are complete
