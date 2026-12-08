@@ -15,8 +15,9 @@ removes it, and the owner uploads that [first version](#the-first-version).
 1. On a branch, set the version in `Cargo.toml` and in the root package's entry in `Cargo.lock`, in
    the `tag` of every `templates/*/Cargo.toml.liquid`, in the README and on the site's pages. Give
    the changelog's section the version and date. `scripts/check.sh` fails while they differ.
-2. Run the checks below on Linux, and record them in the pull request, with the files that
-   `cargo package --package warded-server --locked --list` lists.
+2. Run the [compatibility check](#the-compatibility-check) and the [checks that CI does not
+   run](#checks-that-ci-does-not-run) on Linux, and record them in the pull request, with the files
+   that `cargo package --package warded-server --locked --list` lists.
 3. Have the changes since the previous release reviewed independently, and settle the findings.
 4. After the pull request is merged and CI has passed on `main`, tag exactly that commit, check it
    with the release gate, and push the tag, as [below](#tag-the-release).
@@ -212,6 +213,27 @@ version. Never reuse a published version or move its tag.
 A correction to the documentation of a release needs no new version. Make it on `main` first. Then
 create `site-<version>` from the tag, apply it there by pull request, changing only `docs/`, and run
 `gh workflow run pages.yml -f tag=<version> -f corrections=true`.
+
+## The compatibility check
+
+[cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks) compares the public API of
+the release, with all its features, with that of the previous version on crates.io. It reads
+rustdoc's JSON output, whose format changes with Rust, so use a release of it that supports the
+toolchain in `rust-toolchain.toml`. In the release branch:
+
+```sh
+cargo install cargo-semver-checks --locked
+cargo semver-checks --package warded-server --baseline-version <previous version> --release-type minor
+```
+
+`--release-type minor` asks for a release that breaks nothing, whatever the versions say. Without
+it, the tool lets a prerelease break anything, so between two betas it would report nothing.
+
+- From 0.1.0 on, a release that Semantic Versioning calls compatible must pass.
+- A prerelease, and the first stable release after one, may break compatibility. Every break that
+  the check reports must then be in the changelog, with what code that uses the server changes.
+
+Record the result in the release pull request, with each reported break and its changelog entry.
 
 ## Checks that CI does not run
 
