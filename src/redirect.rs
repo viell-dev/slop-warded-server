@@ -47,7 +47,8 @@ fn location(request: &Request, port: u16) -> Option<HeaderValue> {
     } else {
         format!("https://{host}:{port}{target}")
     };
-    location.try_into().ok()
+    // From bytes, since a target may have raw UTF-8 and `http` refuses that in a string.
+    location.into_bytes().try_into().ok()
 }
 
 #[cfg(test)]
@@ -61,7 +62,7 @@ mod tests {
             request = request.header(HOST, *host);
         }
         let request = request.body(Body::empty()).unwrap();
-        location(&request, port).map(|value| value.to_str().unwrap().to_owned())
+        location(&request, port).map(|value| String::from_utf8(value.as_bytes().to_vec()).unwrap())
     }
 
     #[test]
@@ -74,6 +75,8 @@ mod tests {
                 "https://example.com:8443/a?b=c",
             ),
             ("/", &["example.com"], 443, "https://example.com/"),
+            // Raw UTF-8, which clients should percent-encode and Hyper takes all the same.
+            ("/é?q=é", &["example.com"], 443, "https://example.com/é?q=é"),
             ("/", &["[::1]:80"], 8443, "https://[::1]:8443/"),
             ("http://example.com:80/x", &[], 443, "https://example.com/x"),
             // The request target takes precedence over Host.
