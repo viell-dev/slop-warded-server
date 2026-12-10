@@ -8,6 +8,9 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
   from the version ([#57](https://github.com/viell-dev/slop-warded-server/issues/57)). The server
   requires `0.1.0` rather than exactly `=0.1.0-rc.1`, so `cargo update` brings Warded's 0.1.x fixes,
   and a project's own `warded = "0.1"` dependency is the same library as `warded_server::warded`.
+- **The redirect to HTTPS keeps raw UTF-8 in a path or query** with `http` 1.6, which refuses it in
+  a header value made from a string. Such a request, which a client should have percent-encoded,
+  got a 400 that said it named no valid host.
 
 ## 0.1.0-beta.1 - 2026-12-04
 
