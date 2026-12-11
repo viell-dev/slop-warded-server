@@ -10,7 +10,7 @@ Add the dependency:
 
 ```toml
 [dependencies]
-warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.1" }
+warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.2" }
 ```
 
 The server uses Axum 0.8, and the application has to use it too. Rust treats another version of

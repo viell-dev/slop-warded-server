@@ -22,9 +22,9 @@ move, either from crates.io or by the tag, as the templates do:
 
 ```toml
 [dependencies]
-warded-server = "=0.1.0-beta.1"
+warded-server = "=0.1.0-beta.2"
 # or
-warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.1" }
+warded-server = { git = "https://github.com/viell-dev/slop-warded-server", tag = "0.1.0-beta.2" }
 ```
 
 The server depends on Warded 0.1, from 0.1.0, so `cargo update` brings Warded's 0.1.x fixes without
