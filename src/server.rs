@@ -218,7 +218,7 @@ impl Server {
         })
     }
 
-    /// Bind and serve until the process is asked to stop.
+    /// [Bind](Self::bind) and [serve](BoundServer::serve) until the process is asked to stop.
     ///
     /// That is what [`shutdown_signal`](crate::shutdown_signal) waits for: Ctrl+C or `SIGTERM` on
     /// Unix, and Ctrl+C, Ctrl+Break, closing the console or system shutdown on Windows. Asking
@@ -230,27 +230,7 @@ impl Server {
         S::Response: IntoResponse,
         S::Future: Send + 'static,
     {
-        let tls = self.tls.clone();
-        let bound = self.bind()?;
-        // From here on, the signals no longer end the process by themselves.
-        let mut signals = signal::ShutdownSignals::new();
-        let (stop, force) = (CancellationToken::new(), CancellationToken::new());
-        let serving = bound.run(app, stop.cancelled(), force.cancelled());
-        let stopping = async {
-            // The same listener for both, so that neither is lost.
-            signals.next().await;
-            stop.cancel();
-            signals.next().await;
-            force.cancel();
-            std::future::pending::<()>().await;
-        };
-        tokio::select! {
-            // Listen for signals before anything is served.
-            biased;
-            () = signal::reload_on_hangup(tls) => unreachable!("it never completes"),
-            () = stopping => unreachable!("it never completes"),
-            result = serving => result,
-        }
+        self.bind()?.serve(app).await
     }
 
     #[cfg(feature = "http3")]
@@ -332,6 +312,39 @@ impl BoundServer {
         self.development_addr
     }
 
+    /// Serve until the process is asked to stop, as [`Server::serve`] does.
+    ///
+    /// Between [`Server::bind`] and this, the program can read the addresses, or do what has to
+    /// wait until the ports are taken. Signals have their usual effect until this is awaited:
+    /// those that stop the server, and `SIGHUP` on Unix, end the process at once.
+    pub async fn serve<S>(self, app: S) -> Result<(), Error>
+    where
+        S: Service<Request, Error = Infallible> + Clone + Send + Sync + 'static,
+        S::Response: IntoResponse,
+        S::Future: Send + 'static,
+    {
+        let tls = self.server.tls.clone();
+        // From here on, the signals no longer end the process by themselves.
+        let mut signals = signal::ShutdownSignals::new();
+        let (stop, force) = (CancellationToken::new(), CancellationToken::new());
+        let serving = self.run(app, stop.cancelled(), force.cancelled());
+        let stopping = async {
+            // The same listener for both, so that neither is lost.
+            signals.next().await;
+            stop.cancel();
+            signals.next().await;
+            force.cancel();
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            // Listen for signals before anything is served.
+            biased;
+            () = signal::reload_on_hangup(tls) => unreachable!("it never completes"),
+            () = stopping => unreachable!("it never completes"),
+            result = serving => result,
+        }
+    }
+
     /// Serve until `shutdown` completes, then let requests in progress finish.
     ///
     /// Connections with requests in progress when the grace period ends are closed. WebSockets and
@@ -343,7 +356,7 @@ impl BoundServer {
     /// period does. If a listener fails, the server shuts down as if `shutdown` had completed, and
     /// returns that listener's error.
     ///
-    /// Unlike [`Server::serve`], this waits for no signal. Pass
+    /// Unlike [`serve`](Self::serve), this waits for no signal. Pass
     /// [`shutdown_signal`](crate::shutdown_signal) for the same ones, and spawn
     /// [`reload_on_hangup`](crate::reload_on_hangup) with [`Server::tls`] beside it, because
     /// `SIGHUP` otherwise ends the process on Unix.

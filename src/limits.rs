@@ -21,7 +21,7 @@ use std::time::Duration;
 /// These bound the transport, not the application. Limit request bodies, handler time and
 /// concurrent handlers with Tower middleware, because a JSON endpoint, an upload and an event
 /// stream need different values.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
     /// Open connections across every listener. Further ones are closed or refused.

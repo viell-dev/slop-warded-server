@@ -36,9 +36,10 @@ fn public_types_can_move_across_tasks() {
 /// Callers spawn what the server returns. The closure is only compiled, never called.
 #[test]
 fn futures_can_be_spawned() {
-    let _ = |server: Server, bound: BoundServer, tls: Tls, app: axum::Router| {
+    let _ = |server: Server, [first, second]: [BoundServer; 2], tls: Tls, app: axum::Router| {
         send(server.serve(app.clone()));
-        send(bound.serve_until(app, warded_server::shutdown_signal()));
+        send(first.serve(app.clone()));
+        send(second.serve_until(app, warded_server::shutdown_signal()));
         send(warded_server::reload_on_hangup(tls));
     };
 }
