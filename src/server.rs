@@ -316,7 +316,8 @@ impl BoundServer {
     ///
     /// Between [`Server::bind`] and this, the program can read the addresses, or do what has to
     /// wait until the ports are taken. Signals have their usual effect until this is awaited:
-    /// those that stop the server, and `SIGHUP` on Unix, end the process at once.
+    /// those that stop the server, and `SIGHUP` on Unix, end the process at once. From then on
+    /// they no longer do, even after the returned future is dropped.
     pub async fn serve<S>(self, app: S) -> Result<(), Error>
     where
         S: Service<Request, Error = Infallible> + Clone + Send + Sync + 'static,
