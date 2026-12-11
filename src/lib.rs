@@ -102,8 +102,8 @@
 
 #[cfg(all(feature = "http3", panic = "abort"))]
 compile_error!(
-    "the `http3` feature needs `panic = \"unwind\"`: h3 0.0.8 is experimental and has panicked at \
-     what clients send (https://github.com/hyperium/h3/issues/386), and aborting would stop the \
+    "the `http3` feature needs `panic = \"unwind\"`: h3 is experimental and has panicked at what \
+     clients send (https://github.com/hyperium/h3/issues/386), and aborting would stop the \
      whole server"
 );
 

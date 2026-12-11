@@ -161,9 +161,8 @@ does it instead, because nothing between the two can bound what is read:
   came in small packets, and Quinn then lets the client send as much again.
 
 It is not an HTTP/3 implementation: h3 still decides what every frame means and where it may come.
-The alternative was to wait for an h3 release, which had not come in the 18 months since 0.0.8, and
-would not change the second point. It also avoids a panic of `h3-quinn` when a stream is stopped
-([h3#361](https://github.com/hyperium/h3/issues/361)).
+h3 0.0.9 bounds both, but a held frame only at 1 MiB, while `Limits::head_bytes` is 32 KiB by
+default, and a client can open many streams. `h3-quinn` 0.0.12 still reads as above.
 
 ## Malformed requests are refused before the application
 
@@ -179,9 +178,8 @@ the application and Warded see a well-formed head on every protocol.
 - **A 400 over TCP, a stream error over HTTP/3.** A Tower service cannot reset an HTTP/2 stream,
   and the specifications allow a response to a malformed request, which also says why. The bridge
   already refuses other malformed HTTP/3 heads with `H3_MESSAGE_ERROR`.
-- **One host for each request.** Neither Hyper nor h2 checks `Host`, and h3 compares only the
-  first field with `:authority`, so a route that matches on the host could see two, or one that
-  the URI contradicts. `Authority` from `http` checks the characters of a host; `src/fields.rs` adds
+- **One host for each request.** Neither Hyper nor h2 checks `Host`, so a route that matches on the
+  host could see two, or one that the URI contradicts. `Authority` from `http` checks the characters of a host; `src/fields.rs` adds
   what it lets through: user information, a port that is not a number, an empty host before a
   port, and brackets anywhere but around an IP address.
 - **An HTTP/1 target's host replaces the field's** rather than leaving both. RFC 9112 section
@@ -190,7 +188,7 @@ the application and Warded see a well-formed head on every protocol.
   3.2 says for every HTTP/1.1 request, with no exception for a target in absolute form.
 - **HTTP/2 and HTTP/3 compare hosts as RFC 3986 normalizes them**, in any case and with the
   scheme's default port or without, as RFC 9113 section 8.3.1 allows an origin server. h3 compares
-  the first field exactly, as RFC 9114 section 4.3.1 says, and is stricter.
+  them exactly, as RFC 9114 section 4.3.1 says, and is stricter.
 - **HTTP/2 may name no host**, as HTTP/1.0 may: RFC 9113 section 8.3.1 allows a request without
   authority information, which an intermediary makes of an HTTP/1.0 request without `Host`. HTTP/3
   requires one (RFC 9114 section 4.3.1), which h3 checks too.

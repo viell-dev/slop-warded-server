@@ -70,9 +70,9 @@ fn one_length(headers: &mut HeaderMap) {
 ///   that the target has none (RFC 9112 section 3.2). When the target names a host, it replaces the
 ///   field's (section 3.2.2), which has to be valid all the same.
 /// - HTTP/2 and HTTP/3: the same host in `:authority` and a `Host` field when the request has both
-///   (RFC 9113 section 8.3.1, RFC 9114 section 4.3.1). h3 compares the first `Host` field only, and
-///   Hyper none. HTTP/3 requires one of them, which h3 checks too. HTTP/2 allows neither, as for an
-///   HTTP/1.0 request without `Host` that an intermediary passes on.
+///   (RFC 9113 section 8.3.1, RFC 9114 section 4.3.1). h3 checks this too, and Hyper does
+///   not. HTTP/3 requires one of them, which h3 checks. HTTP/2 allows neither, as for an HTTP/1.0
+///   request without `Host` that an intermediary passes on.
 /// - No empty host and no user information in a target, which RFC 9110 sections 4.2.1 and 4.2.4
 ///   rule out for `http` and `https`, and RFC 9113 and RFC 9114 for `:authority`.
 fn check_host(head: &mut Parts) -> Result<(), &'static str> {
