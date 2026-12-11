@@ -12,10 +12,7 @@ use crate::{
 use axum::response::IntoResponse;
 use body::{RequestBody, Responder};
 use bytes::Bytes;
-use h3::{
-    error::{Code, StreamError},
-    server::RequestResolver,
-};
+use h3::{error::Code, server::RequestResolver};
 use http::{Method, Request, StatusCode};
 use quinn::{VarInt, crypto::rustls::QuicServerConfig};
 use std::{io, net::UdpSocket, sync::Arc, time::Duration};
@@ -45,10 +42,6 @@ const CONNECTION_WINDOW: u32 = 8 * STREAM_WINDOW;
 /// How many times larger than `Limits::head_bytes` an encoded head may be. h3 answers one that is
 /// decoded to more than that limit, and one that is not decoded gets no response.
 const ENCODED_HEAD: u64 = 2;
-
-/// How many request heads of a connection may fail to arrive before it is closed. h3 0.0.8 remembers
-/// each one until then (https://github.com/hyperium/h3/pull/365).
-const LOST_HEADS: u32 = 1_000;
 
 /// The QUIC endpoint and what its connections need.
 pub(crate) struct Http3 {
@@ -224,7 +217,6 @@ impl QuicConnection {
 
         // Dropping the set aborts requests whose connection is gone.
         let mut requests = JoinSet::new();
-        let mut lost_heads = 0;
         let mut draining = false;
         loop {
             let accepted = {
@@ -237,14 +229,7 @@ impl QuicConnection {
                         accepted = &mut accept => break Some(accepted?),
                         () = self.stop.cancelled(), if !draining => break None,
                         // A panicking handler ends its own request only.
-                        Some(ended) = requests.join_next() => {
-                            if let Ok(Head::Lost) = ended {
-                                lost_heads += 1;
-                            }
-                            if lost_heads > LOST_HEADS && !draining {
-                                break None;
-                            }
-                        }
+                        Some(_) = requests.join_next() => {}
                         () = farewell(&quic, &bodies), if draining && requests.is_empty() => {
                             return Ok(());
                         }
@@ -303,55 +288,39 @@ async fn linger(quic: &quinn::Connection) {
 type Resolver = RequestResolver<Transport, Bytes>;
 type RequestStream = h3::server::RequestStream<transport::Request, Bytes>;
 
-/// What became of the head of a request.
-enum Head {
-    Arrived,
-    /// It is incomplete, and h3 does not forget the request.
-    Lost,
-}
-
 /// Read the head of a request. Without one, the request has been answered as far as possible.
 async fn resolve(
     resolver: Resolver,
     head_timeout: Duration,
-) -> Result<(Request<()>, RequestStream), Head> {
-    let error = match timeout(head_timeout, resolver.resolve_request()).await {
-        Ok(Ok(request)) => return Ok(request),
-        Ok(Err(error)) => error,
+) -> Option<(Request<()>, RequestStream)> {
+    match timeout(head_timeout, resolver.resolve_request()).await {
+        Ok(Ok(request)) => Some(request),
+        Ok(Err(error)) => {
+            tracing::debug!(%error, "an HTTP/3 request head was refused");
+            None
+        }
         Err(_) => {
             tracing::debug!("an HTTP/3 request head did not arrive in time");
-            return Err(Head::Lost);
+            None
         }
-    };
-    tracing::debug!(%error, "an HTTP/3 request head was refused");
-    Err(match error {
-        StreamError::HeaderTooBig { .. } => Head::Arrived,
-        StreamError::StreamError { code, .. } if code == Code::H3_MESSAGE_ERROR => Head::Arrived,
-        _ => Head::Lost,
-    })
-}
-
-/// Tell the client that it can safely repeat this request elsewhere.
-async fn reject_request(resolver: Resolver, head_timeout: Duration) -> Head {
-    match resolve(resolver, head_timeout).await {
-        Ok((_, mut stream)) => {
-            stream.stop_sending(Code::H3_REQUEST_REJECTED);
-            stream.stop_stream(Code::H3_REQUEST_REJECTED);
-            Head::Arrived
-        }
-        Err(head) => head,
     }
 }
 
-async fn serve_request(app: Connection, resolver: Resolver, head_timeout: Duration) -> Head {
-    let (head, stream) = match resolve(resolver, head_timeout).await {
-        Ok(request) => request,
-        Err(head) => return head,
+/// Tell the client that it can safely repeat this request elsewhere.
+async fn reject_request(resolver: Resolver, head_timeout: Duration) {
+    if let Some((_, mut stream)) = resolve(resolver, head_timeout).await {
+        stream.stop_sending(Code::H3_REQUEST_REJECTED);
+        stream.stop_stream(Code::H3_REQUEST_REJECTED);
+    }
+}
+
+async fn serve_request(app: Connection, resolver: Resolver, head_timeout: Duration) {
+    let Some((head, stream)) = resolve(resolver, head_timeout).await else {
+        return;
     };
     if let Err(error) = respond(app, head, stream).await {
         tracing::debug!(error, "an HTTP/3 request ended early");
     }
-    Head::Arrived
 }
 
 async fn respond(

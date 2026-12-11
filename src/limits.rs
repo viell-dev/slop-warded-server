@@ -82,8 +82,7 @@ impl Limits {
     /// QUIC prepares for every stream that a client may open when it connects.
     const MOST_STREAMS: u32 = 10_000;
 
-    /// h3 0.0.8 panics at heads of more than 24 576 fields, which this has no room for
-    /// (https://github.com/hyperium/h3/pull/377).
+    /// Far more than a real head needs. Every open stream can hold this much.
     const MOST_HEAD_BYTES: u32 = 512 * 1024;
 
     /// Refuse values with which the server could not serve anything, or only at great cost.

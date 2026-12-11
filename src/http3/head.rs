@@ -107,7 +107,12 @@ mod tests {
         ] {
             assert!(check(&head(fields)).is_err(), "{fields:?}");
         }
-        for protocol in [Protocol::WEB_TRANSPORT, Protocol::CONNECT_UDP] {
+        for protocol in [
+            Protocol::CONNECT_IP,
+            Protocol::CONNECT_UDP,
+            Protocol::WEB_TRANSPORT,
+            Protocol::WEBSOCKET,
+        ] {
             let mut head = head(&[]);
             head.extensions.insert(protocol);
             assert!(check(&head).is_err(), "{protocol:?}");

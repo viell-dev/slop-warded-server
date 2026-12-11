@@ -1,17 +1,14 @@
 //! Where the frames of a stream begin and end, so that h3 reads one at a time, and none above a limit.
 //!
-//! h3 0.0.8 holds all of a frame until it is complete, whatever length the frame declares
-//! (<https://github.com/hyperium/h3/pull/366>). It also reads from the stream once for every frame
-//! that it decodes, so small frames pile up when the application is slower than the client
-//! (<https://github.com/hyperium/h3/pull/344>, merged but not released). Either way a client fills
-//! the server's memory byte by byte, and QUIC does not stop it, because what h3 has read counts as
-//! received.
+//! h3 0.0.9 holds a HEADERS frame until it is complete, up to 1 MiB on every stream, whatever
+//! `Limits::head_bytes` is. A client could fill the server's memory with that, and QUIC does not
+//! stop it, because what h3 has read counts as received.
 //!
 //! So every read by h3 gets one whole frame, or the header or a piece of one DATA frame. What h3
 //! would skip is dropped here as it arrives, and a frame that it would hold is refused by its
 //! declared length. The rest, such as which frames may come when, stays with h3.
 //!
-//! An h3 release that bounds both can replace this.
+//! An h3 release whose limit for a HEADERS frame can be set can replace this.
 
 use bytes::{Buf, Bytes};
 use std::mem;
@@ -149,15 +146,6 @@ impl Frames {
                 Ok(None)
             }
             DATA => {
-                // h3 counts in this type, which has 32 bits on some systems.
-                let limit = usize::MAX as u64;
-                if length > limit {
-                    return Err(FrameError::Excessive {
-                        kind,
-                        length,
-                        limit,
-                    });
-                }
                 if length > 0 {
                     self.position = Position::Data(length);
                 }
@@ -196,7 +184,7 @@ impl Frames {
     /// What h3 reads when the stream has ended.
     pub(super) fn end(&mut self) -> Result<Option<Bytes>, FrameError> {
         match self.position {
-            // h3 would panic (https://github.com/hyperium/h3/issues/386).
+            // h3 would end the connection, with every other request on it.
             Position::Data(_) => Err(FrameError::Truncated),
             // The beginning of a frame, which h3 reports as incomplete.
             _ => Ok(Some(self.release()).filter(|rest| !rest.is_empty())),

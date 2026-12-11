@@ -14,7 +14,7 @@ use common::{
 };
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -164,7 +164,7 @@ async fn a_malformed_http3_body_is_not_a_complete_one() {
             frame(DATA, 3, b"llo"),
         ]
         .concat(),
-        // Empty DATA frames, which h3 0.0.8 takes for the end.
+        // Empty DATA frames, which h3 takes for the end.
         [
             headers_frame("POST", "/echo", &content_length("5")),
             frame(DATA, 0, b""),
@@ -253,12 +253,15 @@ async fn a_malformed_http3_head_does_not_reach_the_application() {
         content_length("+5"),
         field("x-tenant", "acme "),
         field("x-tenant", "\tacme"),
-        // h3 compares the first Host field with :authority.
+        // Several Host fields.
         two(field("host", "localhost"), field("host", "other.example")),
         two(field("host", "localhost"), field("host", "localhost")),
         // h3 knows these, and puts them in the extensions of a POST.
         field(":protocol", "webtransport"),
         field(":protocol", "connect-udp"),
+        // Repeated pseudo-header fields.
+        field(":path", "/admin"),
+        field(":authority", "localhost"),
     ] {
         let bytes = with_body(&more);
         let response = raw(&client.quic, &bytes).await;
@@ -271,6 +274,16 @@ async fn a_malformed_http3_head_does_not_reach_the_application() {
     }
     let response = raw(&client.quic, &headers_frame("GET", "/?q=1", &[])).await;
     assert!(has_status(&response.unwrap(), StatusCode::OK));
+    // GET / over https, with the :authority after another field.
+    let host = [&[0x50, 9][..], b"localhost"].concat();
+    let block = [
+        &[0, 0, 0xd7, 0xd1, 0xc1][..],
+        &field("x-tenant", "acme"),
+        &host,
+    ]
+    .concat();
+    let response = raw(&client.quic, &frame(1, block.len() as u64, &block)).await;
+    assert!(is_malformed(&response), "{response:?}");
     // GET / over https, without :authority or Host, which h3 refuses itself, and with an
     // :authority that is not a host.
     let invalid = [&[0x50, 4][..], b"a[b]"].concat();
@@ -579,43 +592,19 @@ async fn a_piece_of_an_http3_body_does_not_keep_its_packet() {
 }
 
 #[tokio::test]
-async fn an_http3_client_that_abandons_request_heads_is_disconnected() {
+async fn an_http3_connection_outlives_abandoned_request_heads() {
     let authority = Authority::new();
-    let (mut sender, body) = channel();
-    let body = Arc::new(Mutex::new(Some(body)));
-    let stream = move || {
-        let body = body.lock().unwrap().take().unwrap();
-        async { Response::new(body) }
-    };
-    let app = echo().route("/stream", axum_get(stream));
-    let running = Running::start(common::server(&authority), app);
+    let running = Running::start(common::server(&authority), echo());
     let mut client = common::http3(running.https, &authority).await.unwrap();
-    let abandon = async |count: usize| {
-        for _ in 0..count {
-            let (mut send, receive) = client.quic.open_bi().await?;
-            send.write_all(&[1]).await.unwrap();
-            send.reset(0x10c_u32.into()).unwrap();
-            drop(receive);
-        }
-        Ok::<_, quinn::ConnectionError>(())
-    };
-    common::soon(abandon(900)).await.unwrap();
-    let response = common::send_http3(&mut client.send, get("/stream"))
+    for _ in 0..1_001 {
+        let (mut send, _receive) = common::soon(client.quic.open_bi()).await.unwrap();
+        send.write_all(&[1]).await.unwrap();
+        send.reset(0x10c_u32.into()).unwrap();
+    }
+    let response = common::send_http3(&mut client.send, get("/"))
         .await
         .unwrap();
-    let mut body = response.into_body();
-
-    // The connection ends like at a shutdown.
-    let _ = common::soon(abandon(200)).await;
-    sender.send_data("the beginning".into()).await.unwrap();
-    assert_eq!(chunk(&mut body).await.unwrap(), "the beginning");
-    drop(sender);
-    assert_eq!(text(Response::new(body)).await.unwrap(), "");
-    let reason = common::soon(client.quic.closed()).await;
-    let quinn::ConnectionError::ApplicationClosed(reason) = reason else {
-        panic!("{reason:?}");
-    };
-    assert_eq!(reason.error_code, NO_ERROR);
+    assert_eq!(text(response).await.unwrap(), "fine");
 }
 
 #[tokio::test]

@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
 
 ## Unreleased
 
+- **HTTP/3 refuses malformed pseudo-header fields**, which are repeated or come after other fields,
+  as HTTP/2 does. This comes with h3 0.0.9. Before, the last of several `:path` fields, for
+  instance, was the one that routes saw. A connection on which many request heads never arrived is
+  no longer shut down, because h3 now forgets them.
+
 ## 0.1.0-beta.2 - 2026-12-11
 
 Moves to the first stable Warded, and lets a program that binds its ports first use the built-in

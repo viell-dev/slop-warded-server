@@ -7,24 +7,19 @@ description: "Known weaknesses of HTTP/3, what your application must provide, wh
 ## HTTP/3
 
 HTTP/3 comes from [h3](https://github.com/hyperium/h3), which calls itself experimental. Its latest
-release, 0.0.8, has these open defects:
+release, 0.0.9, has these open defects:
 
 - **Cancelled requests.** A handler is not cancelled when the client gives up on one request, only
   when the whole connection ends ([h3#352](https://github.com/hyperium/h3/issues/352)).
-- **Malformed heads.** h3 accepts pseudo-header fields that are repeated or come after other fields,
-  and uses the last of each, and drops a `:status` field from a request. The server refuses fields
-  about the connection, unclear lengths, whitespace around values, hosts that disagree, a
-  `:protocol` field and a `:path` without a path, but cannot see these.
+- **Malformed heads.** h3 drops a `:status` field from a request, so the server cannot see and refuse
+  it, as it refuses other malformed heads.
 
-The server works around others, most of which let a client fill its memory. It gives h3 one frame at
-a time, and refuses one that declares too much
-([h3#366](https://github.com/hyperium/h3/pull/366),
-[h3#344](https://github.com/hyperium/h3/pull/344)). It limits decoded heads
-([h3#379](https://github.com/hyperium/h3/issues/379)), and shuts down a connection on which more
-than 1 000 request heads did not arrive ([h3#365](https://github.com/hyperium/h3/pull/365)). h3 has
-also panicked at what clients send ([h3#386](https://github.com/hyperium/h3/issues/386)). Such a
-panic ends one request or connection, which needs unwinding, so the `http3` feature refuses to
-compile with `panic = "abort"`.
+The server works around others, which let a client fill its memory. It limits decoded heads
+([h3#379](https://github.com/hyperium/h3/issues/379)), and refuses an encoded one by the length that
+it declares, where h3 would hold up to 1 MiB for each request. h3 has also panicked at what clients
+send ([h3#386](https://github.com/hyperium/h3/issues/386)). Such a panic ends one request or
+connection, which needs unwinding, so the `http3` feature refuses to compile with
+`panic = "abort"`.
 
 `head_bytes` counts the fields of a head once they are decoded. A head above it gets a 431, as on
 the other protocols. One that is above twice as much while it is still encoded is refused before it
