@@ -8,6 +8,11 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
   from the version ([#57](https://github.com/viell-dev/slop-warded-server/issues/57)). The server
   requires `0.1.0` rather than exactly `=0.1.0-rc.1`, so `cargo update` brings Warded's 0.1.x fixes,
   and a project's own `warded = "0.1"` dependency is the same library as `warded_server::warded`.
+- **`BoundServer::serve`** serves what `Server::bind` bound until the process is asked to stop, as
+  `Server::serve` does. A program that binds first, to read the addresses for instance, no longer
+  has to rebuild the signals with `serve_until`, which could not end the grace period on a second
+  Ctrl+C ([#54](https://github.com/viell-dev/slop-warded-server/issues/54)).
+- **`Limits` can be compared** with `==`, and docs.rs names the Cargo feature that an item needs.
 - **The redirect to HTTPS keeps raw UTF-8 in a path or query** with `http` 1.6, which refuses it in
   a header value made from a string. Such a request, which a client should have percent-encoded,
   got a 400 that said it named no valid host.

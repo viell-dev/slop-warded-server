@@ -35,21 +35,12 @@ async fn a_second_signal_ends_the_grace_period() {
     let _signals = SIGNALS.lock().await;
     let authority = Authority::new();
     let bound = common::server(&authority).bind().unwrap();
-    let address: SocketAddr = bound.https_addr();
-    drop(bound);
-
+    let address = bound.https_addr();
     let (app, mut started) = waiting_app();
-    let server = common::server(&authority).https(address);
-    let mut serving = tokio::spawn(server.serve(app));
-    let mut client = common::soon(async {
-        loop {
-            match Client::connect(Version::HTTP_2, address, &authority).await {
-                Ok(client) => break client,
-                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-            }
-        }
-    })
-    .await;
+    let mut serving = tokio::spawn(bound.serve(app));
+    let mut client = Client::connect(Version::HTTP_2, address, &authority)
+        .await
+        .unwrap();
     tokio::spawn(async move { client.get("/").await });
     common::soon(started.recv()).await.unwrap();
 
@@ -74,18 +65,11 @@ async fn signals_that_arrive_together_count_as_two() {
     let authority = Authority::new();
     let (app, mut started) = waiting_app();
     let bound = common::server(&authority).bind().unwrap();
-    let address: SocketAddr = bound.https_addr();
-    drop(bound);
-    let serving = tokio::spawn(common::server(&authority).https(address).serve(app));
-    let mut client = common::soon(async {
-        loop {
-            match Client::connect(Version::HTTP_2, address, &authority).await {
-                Ok(client) => break client,
-                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-            }
-        }
-    })
-    .await;
+    let address = bound.https_addr();
+    let serving = tokio::spawn(bound.serve(app));
+    let mut client = Client::connect(Version::HTTP_2, address, &authority)
+        .await
+        .unwrap();
     tokio::spawn(async move { client.get("/").await });
     common::soon(started.recv()).await.unwrap();
 
@@ -105,21 +89,12 @@ async fn hangup_reloads_the_certificate_and_terminate_stops() {
     let _signals = SIGNALS.lock().await;
     let authority = Authority::new();
     let bound = common::server(&authority).bind().unwrap();
-    let address: SocketAddr = bound.https_addr();
-    drop(bound);
-
+    let address = bound.https_addr();
     let app = axum::Router::new().fallback(|| async { "fine" });
-    let server = common::server(&authority).https(address);
-    let serving = tokio::spawn(server.serve(app));
-    let mut client = common::soon(async {
-        loop {
-            match Client::connect(Version::HTTP_2, address, &authority).await {
-                Ok(client) => break client,
-                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-            }
-        }
-    })
-    .await;
+    let serving = tokio::spawn(bound.serve(app));
+    let mut client = Client::connect(Version::HTTP_2, address, &authority)
+        .await
+        .unwrap();
     text(client.get("/").await.unwrap()).await.unwrap();
     drop(client);
 

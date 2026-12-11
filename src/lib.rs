@@ -79,6 +79,8 @@
 //! leaves out most of them, such as `json`, `query`, `form` and `ws`. Depend on `axum` 0.8
 //! yourself, as the guides do; Cargo then builds one Axum with the features of both.
 //!
+// On docs.rs, which builds with nightly Rust, each item names the feature it needs.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 // The helpers' links lead to the features where a feature removes them.
 #![cfg_attr(feature = "logging", doc = "[`init_logging`]: crate::init_logging")]
 #![cfg_attr(not(feature = "logging"), doc = "[`init_logging`]: #features")]

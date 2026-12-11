@@ -119,10 +119,29 @@ Paths::exact())` to keep every path as it was sent. A layer that the application
 router sees the folded path, and one around the router that `app` returns sees the path as sent;
 see [where to put a layer](./middleware.md#where-to-put-a-layer).
 
+## Do something once the ports are taken
+
+`serve` binds its ports and then accepts connections. Split it in two with `bind` to read the
+addresses, or to do anything else that has to wait for the ports, such as dropping privileges:
+
+```rust,no_run
+use axum::{Router, routing::get};
+use warded_server::Server;
+
+#[tokio::main]
+async fn main() -> Result<(), warded_server::Error> {
+    let app = Router::new().route("/", get(|| async { "Hello" }));
+    let bound = Server::from_env()?.bind()?;
+    println!("ready on {}", bound.https_addr());
+    bound.serve(app).await
+}
+```
+
+Nothing is accepted until `serve`, and signals such as Ctrl+C end the program as usual until then.
+
 ## Decide when to stop
 
-`serve` listens for signals. `bind` and `serve_until` take that decision, and give you the
-addresses:
+`serve` stops on signals. `serve_until` stops when a future of yours completes:
 
 ```rust,no_run
 use axum::{Router, routing::get};
@@ -134,13 +153,10 @@ async fn main() -> Result<(), warded_server::Error> {
     let server = Server::from_env()?;
     // Its certificate, which reload_on_hangup reads again from the files.
     let tls = server.tls().clone();
-
-    let bound = server.bind()?;
-    println!("ready on {}", bound.https_addr());
-    // Anything else that starts after the ports are taken, such as dropping privileges, goes here.
     // Without this, SIGHUP would end the process.
     tokio::spawn(warded_server::reload_on_hangup(tls));
-    bound
+    server
+        .bind()?
         .serve_until(app, async {
             warded_server::shutdown_signal().await;
             println!("stopping");

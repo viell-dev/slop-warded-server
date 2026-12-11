@@ -78,7 +78,7 @@ sudo certbot renew --deploy-hook "systemctl reload my-service"
 If the new files cannot be used, the server logs why and keeps the previous certificate. Connections
 that are open keep theirs.
 
-`Server::serve` listens for the signal. With `serve_until`, [spawn
+`serve` listens for the signal. With `serve_until`, [spawn
 `reload_on_hangup`](./existing-axum.md#decide-when-to-stop), because `SIGHUP` otherwise ends the
 process.
 
