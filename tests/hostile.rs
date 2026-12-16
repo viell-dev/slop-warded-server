@@ -13,6 +13,7 @@ use common::{
     headers_frame, request, text,
 };
 use std::{
+    net::Ipv4Addr,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -117,6 +118,38 @@ async fn an_oversized_head_is_refused() {
         let response = client.send(request).await.unwrap();
         let expected = StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE;
         assert_eq!(response.status(), expected, "{version:?}");
+    }
+}
+
+/// Hyper's own limit lets through up to about twice as much, depending on the limit and on what
+/// the connection carried before.
+#[tokio::test]
+async fn the_limit_of_an_http1_head_is_exact() {
+    for limit in [10_000, 32 * 1024] {
+        let authority = Authority::new();
+        let mut limits = Limits::default();
+        limits.head_bytes = limit;
+        let server = common::server(&authority)
+            .limits(limits)
+            .serve_http((Ipv4Addr::LOCALHOST, 0).into());
+        let running = Running::start(server, echo());
+        let address = running.http.unwrap();
+        let limit = limit as usize;
+        for (size, expected) in [(limit, "200"), (limit + 1, "431"), (limit * 3 / 2, "431")] {
+            let start = "GET / HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\nx-large: ";
+            let end = "\r\n\r\n";
+            let value = "x".repeat(size - start.len() - end.len());
+            let head = format!("{start}{value}{end}");
+            let first = "GET / HTTP/1.1\r\nhost: localhost\r\n\r\n";
+            for before in ["", first] {
+                let replies = common::cleartext(address, &format!("{before}{head}")).await;
+                let last = replies.rsplit("HTTP/1.1 ").next().unwrap();
+                assert!(
+                    last.starts_with(expected),
+                    "{size} bytes with a limit of {limit}: {last}"
+                );
+            }
+        }
     }
 }
 

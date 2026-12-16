@@ -272,6 +272,10 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
   `Transfer-Encoding`, so their known length applies. HTTP/1.0 has no chunks either: Hyper drops
   the field and frames the content by its size hint, which nothing would check, so `finisher`
   takes the field off first, and the content is framed and checked as without it.
+- **HTTP/1 heads are measured once they are parsed**, in `src/context.rs`, although Hyper has the
+  limit too. Its `max_buf_size` bounds the memory, but is checked only while a head is incomplete,
+  so one of up to about twice the limit can pass, depending on how the buffer grew
+  ([#73](https://github.com/viell-dev/slop-warded-server/issues/73)).
 - **Closing HTTP/3 lingers while data flows.** Closing a QUIC connection discards what Quinn still has
   to send or repeat, and h3 does not report when a response has been received. A fixed delay loses
   responses on slow links.

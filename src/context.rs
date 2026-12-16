@@ -1,6 +1,6 @@
 //! What every listener does to requests before the application sees them, and to its responses.
 
-use crate::fields;
+use crate::{Limits, fields};
 use axum::{
     body::{Body, Bytes, HttpBody},
     extract::ConnectInfo,
@@ -51,14 +51,21 @@ pub(crate) struct Connection {
     app: axum::Router,
     peer: SocketAddr,
     security: Security,
+    http1_head_bytes: usize,
 }
 
 impl Connection {
-    pub(crate) fn new(app: axum::Router, peer: SocketAddr, security: Security) -> Self {
+    pub(crate) fn new(
+        app: axum::Router,
+        peer: SocketAddr,
+        security: Security,
+        limits: &Limits,
+    ) -> Self {
         Self {
             app,
             peer: canonical(peer),
             security,
+            http1_head_bytes: limits.http1_head_bytes(),
         }
     }
 }
@@ -85,6 +92,12 @@ where
             |response| Either::Left(ready(response))
         };
         let (mut parts, body) = request.into_parts();
+        // h2 and the HTTP/3 bridge refuse theirs themselves.
+        if fields::is_http1(parts.version) && fields::http1_length(&parts) > self.http1_head_bytes {
+            tracing::debug!("a request head above the limit was refused");
+            let refusal = StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE.into_response();
+            return Either::Left(ready(Ok(finish(refusal))));
+        }
         // Before the application and its routes. The HTTP/3 bridge refuses such heads itself, as
         // stream errors.
         if parts.version != Version::HTTP_3

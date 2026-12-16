@@ -85,6 +85,12 @@ impl Limits {
     /// Far more than a real head needs. Every open stream can hold this much.
     const MOST_HEAD_BYTES: u32 = 512 * 1024;
 
+    /// `head_bytes` as HTTP/1 has it: Hyper refuses a smaller buffer than 8 KiB.
+    pub(crate) fn http1_head_bytes(&self) -> usize {
+        const HYPER_MINIMUM: usize = 8 * 1024;
+        (self.head_bytes as usize).max(HYPER_MINIMUM)
+    }
+
     /// Refuse values with which the server could not serve anything, or only at great cost.
     pub(crate) fn validate(&self) -> Result<(), Error> {
         // QUIC counts whole milliseconds, and takes 0 for no timeout.

@@ -253,6 +253,7 @@ impl QuicConnection {
                         // The address changes when the client migrates.
                         quic.remote_address(),
                         Security::Https,
+                        &self.limits,
                     );
                     requests.spawn(serve_request(app, resolver, self.limits.head_timeout));
                 }

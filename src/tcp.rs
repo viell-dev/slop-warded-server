@@ -66,7 +66,7 @@ pub(crate) async fn serve_https(
         tracing::debug!(?peer, %error, "a TCP connection did not become HTTPS");
     });
     server
-        .serve(connections(app, Security::Https))
+        .serve(connections(app, Security::Https, &shared.limits))
         .await
         .map_err(stopped(HTTPS))
 }
@@ -87,7 +87,7 @@ pub(crate) async fn serve_http(
         .accept_error_handler(|peer, error| {
             tracing::debug!(?peer, %error, "a TCP connection was not accepted");
         })
-        .serve(connections(app, Security::Cleartext))
+        .serve(connections(app, Security::Cleartext, &shared.limits))
         .await
         .map_err(stopped(name))
 }
@@ -102,15 +102,14 @@ fn configure<A>(
     server: axum_server::Server<SocketAddr, A>,
     limits: &Limits,
 ) -> axum_server::Server<SocketAddr, A> {
-    /// Hyper refuses a smaller HTTP/1 buffer.
-    const HTTP1_MINIMUM_BUFFER: usize = 8 * 1024;
-
     let mut server = server.first_request_timeout(limits.head_timeout);
     let builder = server.http_builder();
     builder
         .http1()
         .header_read_timeout(limits.head_timeout)
-        .max_buf_size((limits.head_bytes as usize).max(HTTP1_MINIMUM_BUFFER));
+        // Bounds the memory for a head, but lets through one of up to about twice this size, which
+        // `Connection` refuses.
+        .max_buf_size(limits.http1_head_bytes());
     builder
         .http2()
         .max_concurrent_streams(limits.concurrent_streams)
@@ -124,11 +123,12 @@ fn configure<A>(
 fn connections(
     app: axum::Router,
     security: Security,
+    limits: &Limits,
 ) -> impl tower::Service<SocketAddr, Response = Connection, Error = Infallible, Future: Send>
 + Clone
 + Send {
     service_fn(move |peer| {
-        let connection = Connection::new(app.clone(), peer, security);
+        let connection = Connection::new(app.clone(), peer, security, limits);
         async move { Ok(connection) }
     })
 }
