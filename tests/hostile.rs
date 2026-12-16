@@ -9,8 +9,8 @@ use axum::{
     routing::{get as axum_get, post},
 };
 use common::{
-    Authority, BoxError, Client, DATA, Running, UNKNOWN, VERSIONS, channel, chunk, frame, get,
-    headers_frame, request, text,
+    Authority, BoxError, Client, DATA, HTTP2_PREFACE, Running, UNKNOWN, VERSIONS, channel, chunk,
+    frame, get, headers_frame, request, text,
 };
 use std::{
     net::Ipv4Addr,
@@ -21,7 +21,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::TcpStream,
     sync::{mpsc, watch},
     task::JoinSet,
 };
@@ -160,6 +161,37 @@ async fn an_http1_head_above_the_limit_is_refused() {
                 );
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn an_http2_preface_can_arrive_in_pieces() {
+    /// The type of the first frame that the server sends.
+    async fn first_frame(mut stream: impl AsyncRead + AsyncWrite + Unpin, pieces: &[&[u8]]) -> u8 {
+        for piece in pieces {
+            stream.write_all(piece).await.unwrap();
+            stream.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let mut header = [0; 9];
+        common::soon(stream.read_exact(&mut header)).await.unwrap();
+        header[3]
+    }
+
+    const SETTINGS: u8 = 4;
+    let authority = Authority::new();
+    let server = common::server(&authority).serve_http((Ipv4Addr::LOCALHOST, 0).into());
+    let running = Running::start(server, echo());
+    let settings = [0, 0, 0, SETTINGS, 0, 0, 0, 0, 0];
+    // After the method, inside and after the version, and before the last byte.
+    for length in [3, 12, 18, 23] {
+        let (start, rest) = HTTP2_PREFACE.split_at(length);
+        let pieces = [start, rest, &settings];
+        let cleartext = TcpStream::connect(running.http.unwrap()).await.unwrap();
+        cleartext.set_nodelay(true).unwrap();
+        assert_eq!(first_frame(cleartext, &pieces).await, SETTINGS, "{length}");
+        let https = common::tls(running.https, &authority, b"h2").await.unwrap();
+        assert_eq!(first_frame(https, &pieces).await, SETTINGS, "{length}");
     }
 }
 

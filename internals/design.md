@@ -277,6 +277,11 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
   so one of up to about twice the limit can pass, depending on how the buffer grew
   ([#73](https://github.com/viell-dev/slop-warded-server/issues/73)). What Hyper has dropped by
   then, above all whitespace around values, cannot be counted.
+- **The HTTP/2 preface reaches Hyper in one piece**, through `src/preface.rs`. hyper-util 0.1.22
+  tells the protocols apart by an HTTP/1 connection that fails, which a divided preface does too
+  early, and which forgets a shutdown
+  ([#76](https://github.com/viell-dev/slop-warded-server/issues/76)). Requiring an older hyper-util
+  would keep projects from resolving once another dependency needs a newer one.
 - **Closing HTTP/3 lingers while data flows.** Closing a QUIC connection discards what Quinn still has
   to send or repeat, and h3 does not report when a response has been received. A fixed delay loses
   responses on slow links.
