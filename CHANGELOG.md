@@ -8,10 +8,11 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
   as HTTP/2 does. This comes with h3 0.0.9. Before, the last of several `:path` fields, for
   instance, was the one that routes saw. A connection on which many request heads never arrived is
   no longer shut down, because h3 now forgets them.
-- **`Limits::head_bytes` is exact over HTTP/1.1**
+- **`Limits::head_bytes` holds over HTTP/1.1**
   ([#73](https://github.com/viell-dev/slop-warded-server/issues/73)). A head of up to about twice
   the limit could reach the application, depending on the limit and on what the connection carried
-  before. It gets a 431 now, as over the other protocols.
+  before. It gets a 431 now, as over the other protocols. The head is measured once it is parsed,
+  so whitespace around field values, for instance, does not count.
 
 ## 0.1.0-beta.2 - 2026-12-11
 

@@ -29,25 +29,28 @@ pub(crate) fn check_request(head: &mut Parts) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// The size in bytes of an HTTP/1 request head, as clients commonly write it: with one space before
-/// each field value. Hyper does not keep the size that it received. The scheme of a target in
-/// absolute form is left out.
+/// The size in bytes of a parsed HTTP/1 request head, which is at most what the client sent.
+///
+/// Hyper does not keep the size that it received, and has dropped whitespace around field values and
+/// repeated equal `Content-Length` fields, for instance. What is uncertain is left out, so that no
+/// head within the limit is refused, and one that is a little above it may pass. That includes the
+/// scheme of an absolute target, since `http` adds a slash to such a target without a path.
 ///
 /// Hyper's `max_buf_size` is no limit for a head: it is checked only while the head is incomplete,
 /// and Hyper reads into all the space that it has allocated, so a head of up to about twice the
-/// size can be complete first. Hyper's `max_header_size` is exact, and can replace this when
-/// hyper-util's builder offers it.
+/// size can be complete first. Hyper's `max_header_size` counts what it received, and can replace
+/// this when hyper-util's builder offers it.
 pub(crate) fn http1_length(head: &Parts) -> usize {
-    let authority = head.uri.authority().map_or(0, |host| host.as_str().len());
-    let path = head
-        .uri
+    let target = &head.uri;
+    let authority = target.authority().map_or(0, |host| host.as_str().len());
+    let path = target
         .path_and_query()
         .map_or(0, |path| path.as_str().len());
-    let line = head.method.as_str().len() + authority + path + "  HTTP/1.1\r\n".len();
+    let line = head.method.as_str().len() + "  HTTP/1.1\r\n".len() + authority + path;
     let fields: usize = head
         .headers
         .iter()
-        .map(|(name, value)| name.as_str().len() + value.len() + ": \r\n".len())
+        .map(|(name, value)| name.as_str().len() + value.len() + ":\r\n".len())
         .sum();
     line + fields + "\r\n".len()
 }
