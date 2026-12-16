@@ -124,25 +124,35 @@ async fn an_oversized_head_is_refused() {
 /// Hyper's own limit lets through up to about twice as much, depending on the limit and on what
 /// the connection carried before.
 #[tokio::test]
-async fn the_limit_of_an_http1_head_is_exact() {
+async fn an_http1_head_above_the_limit_is_refused() {
+    // Without whitespace before the values, which is not counted.
+    const FIRST: &str = "GET / HTTP/1.1\r\nhost:localhost\r\n\r\n";
+    const ORIGIN: &str = "GET / HTTP/1.1\r\nhost:localhost\r\nconnection:close\r\nx-large:";
+    // The parser adds a slash, which is not the client's.
+    const ABSOLUTE: &str =
+        "GET http://localhost HTTP/1.1\r\nhost:localhost\r\nconnection:close\r\nx-large:";
+    const END: &str = "\r\n\r\n";
+
+    let authority = Authority::new();
     for limit in [10_000, 32 * 1024] {
-        let authority = Authority::new();
         let mut limits = Limits::default();
         limits.head_bytes = limit;
         let server = common::server(&authority)
             .limits(limits)
             .serve_http((Ipv4Addr::LOCALHOST, 0).into());
         let running = Running::start(server, echo());
-        let address = running.http.unwrap();
         let limit = limit as usize;
-        for (size, expected) in [(limit, "200"), (limit + 1, "431"), (limit * 3 / 2, "431")] {
-            let start = "GET / HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\nx-large: ";
-            let end = "\r\n\r\n";
-            let value = "x".repeat(size - start.len() - end.len());
-            let head = format!("{start}{value}{end}");
-            let first = "GET / HTTP/1.1\r\nhost: localhost\r\n\r\n";
-            for before in ["", first] {
-                let replies = common::cleartext(address, &format!("{before}{head}")).await;
+        for (start, size, expected) in [
+            (ORIGIN, limit, "200"),
+            (ORIGIN, limit + 1, "431"),
+            (ORIGIN, limit * 3 / 2, "431"),
+            (ABSOLUTE, limit, "200"),
+            (ABSOLUTE, limit * 3 / 2, "431"),
+        ] {
+            let value = "x".repeat(size - start.len() - END.len());
+            for before in ["", FIRST] {
+                let requests = format!("{before}{start}{value}{END}");
+                let replies = common::cleartext(running.http.unwrap(), &requests).await;
                 let last = replies.rsplit("HTTP/1.1 ").next().unwrap();
                 assert!(
                     last.starts_with(expected),
@@ -629,7 +639,8 @@ async fn an_http3_connection_outlives_abandoned_request_heads() {
     let authority = Authority::new();
     let running = Running::start(common::server(&authority), echo());
     let mut client = common::http3(running.https, &authority).await.unwrap();
-    for _ in 0..1_001 {
+    // Far above 1 000, where the server once gave up, as some may still be on their way at the end.
+    for _ in 0..2_000 {
         let (mut send, _receive) = common::soon(client.quic.open_bi()).await.unwrap();
         send.write_all(&[1]).await.unwrap();
         send.reset(0x10c_u32.into()).unwrap();
@@ -648,8 +659,7 @@ async fn an_http3_connection_outlives_requests_that_are_answered_without_the_app
     let oversized = headers_frame("GET", "/", &[0xfa; 2_000]);
     // A field name in upper case.
     let malformed = headers_frame("GET", "/", &[0x21, b'X', 1, b'x']);
-    // Far above 1 000, where the server once gave up, as some may still be on their way at the end.
-    for _ in 0..2_000 {
+    for _ in 0..1_001 {
         let response = raw(&client.quic, &oversized).await.unwrap();
         let expected = StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE;
         assert!(has_status(&response, expected), "{response:02x?}");

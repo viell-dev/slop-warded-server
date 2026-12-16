@@ -275,7 +275,8 @@ tolerate what web servers commonly tolerate, each rule on by default and switcha
 - **HTTP/1 heads are measured once they are parsed**, in `src/context.rs`, although Hyper has the
   limit too. Its `max_buf_size` bounds the memory, but is checked only while a head is incomplete,
   so one of up to about twice the limit can pass, depending on how the buffer grew
-  ([#73](https://github.com/viell-dev/slop-warded-server/issues/73)).
+  ([#73](https://github.com/viell-dev/slop-warded-server/issues/73)). What Hyper has dropped by
+  then, above all whitespace around values, cannot be counted.
 - **Closing HTTP/3 lingers while data flows.** Closing a QUIC connection discards what Quinn still has
   to send or repeat, and h3 does not report when a response has been received. A fixed delay loses
   responses on slow links.

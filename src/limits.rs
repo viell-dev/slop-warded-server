@@ -38,7 +38,8 @@ pub struct Limits {
     ///
     /// HTTP/2 and HTTP/3 count the decoded fields with 32 bytes for each, as their
     /// specifications define, and HTTP/2 refuses a head of exactly this size too. HTTP/1.1 counts
-    /// received bytes and rounds up to at least 8 KiB.
+    /// the bytes of the parsed head, which lacks some that were sent, such as whitespace around
+    /// field values, and rounds this up to at least 8 KiB.
     ///
     /// Each HTTP/3 request can hold twice this in memory while its head or trailers arrive.
     ///
