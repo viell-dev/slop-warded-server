@@ -29,6 +29,29 @@ pub(crate) fn check_request(head: &mut Parts) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// The size in bytes of an HTTP/1 request head, as clients commonly write it: with one space before
+/// each field value. Hyper does not keep the size that it received. The scheme of a target in
+/// absolute form is left out.
+///
+/// Hyper's `max_buf_size` is no limit for a head: it is checked only while the head is incomplete,
+/// and Hyper reads into all the space that it has allocated, so a head of up to about twice the
+/// size can be complete first. Hyper's `max_header_size` is exact, and can replace this when
+/// hyper-util's builder offers it.
+pub(crate) fn http1_length(head: &Parts) -> usize {
+    let authority = head.uri.authority().map_or(0, |host| host.as_str().len());
+    let path = head
+        .uri
+        .path_and_query()
+        .map_or(0, |path| path.as_str().len());
+    let line = head.method.as_str().len() + authority + path + "  HTTP/1.1\r\n".len();
+    let fields: usize = head
+        .headers
+        .iter()
+        .map(|(name, value)| name.as_str().len() + value.len() + ": \r\n".len())
+        .sum();
+    line + fields + "\r\n".len()
+}
+
 /// Whether a field value begins or ends with a space or a tab.
 ///
 /// That makes an HTTP/2 message malformed (RFC 9113 section 8.2.1), and is among the invalid
