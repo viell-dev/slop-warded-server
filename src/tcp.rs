@@ -4,6 +4,7 @@ use crate::{
     Error, Limits, Tls,
     context::{Connection, Security},
     linger::{LINGER, Linger},
+    preface::WholePreface,
 };
 use axum_server::{Control, Handle, accept::Accept, tls_rustls::RustlsConfig};
 use std::{
@@ -58,9 +59,10 @@ pub(crate) async fn serve_https(
     let mut server = configure(listener, &shared.limits)
         .handle(Handle::with_control(shared.control.clone()))
         .map(|acceptor| {
-            acceptor
+            let acceptor = acceptor
                 .handshake_timeout(shared.limits.handshake_timeout)
-                .acceptor(shared.admit())
+                .acceptor(shared.admit());
+            WholePreface(acceptor)
         });
     server = server.accept_error_handler(|peer, error| {
         tracing::debug!(?peer, %error, "a TCP connection did not become HTTPS");
@@ -83,7 +85,7 @@ pub(crate) async fn serve_http(
     let listener = axum_server::from_tcp(listener).map_err(stopped(name))?;
     configure(listener, &shared.limits)
         .handle(Handle::with_control(shared.control.clone()))
-        .acceptor(shared.admit())
+        .acceptor(WholePreface(shared.admit()))
         .accept_error_handler(|peer, error| {
             tracing::debug!(?peer, %error, "a TCP connection was not accepted");
         })

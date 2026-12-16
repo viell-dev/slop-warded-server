@@ -125,6 +125,7 @@ mod logging;
 mod middleware;
 #[cfg(feature = "warded")]
 mod paths;
+mod preface;
 mod redirect;
 #[cfg(feature = "warded")]
 mod routes;

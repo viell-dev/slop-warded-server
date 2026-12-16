@@ -7,12 +7,15 @@ use axum::{
     response::Response,
     routing::{get as axum_get, post as axum_post},
 };
-use common::{Authority, Client, Running, VERSIONS, channel, chunk, get, text};
+use common::{Authority, Client, HTTP2_PREFACE, Running, VERSIONS, channel, chunk, get, text};
 use std::{
     net::{TcpListener, UdpSocket},
     time::{Duration, Instant},
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::{mpsc, oneshot},
+};
 use warded_server::{Error, Limits, Server, Tls};
 
 fn fine() -> axum::Router {
@@ -392,6 +395,29 @@ async fn idle_connections_do_not_delay_shutdown() {
     running.ended().await.unwrap();
     assert!(
         began.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+/// Nor does it begin to serve requests.
+#[tokio::test]
+async fn a_connection_that_is_still_beginning_does_not_delay_shutdown() {
+    let authority = Authority::new();
+    let mut running = Running::start(common::server(&authority), fine());
+    let mut beginning = common::tls(running.https, &authority, b"h2").await.unwrap();
+    beginning.write_all(&HTTP2_PREFACE[..5]).await.unwrap();
+    // Until the server has read it.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let began = Instant::now();
+    running.stop();
+    // The server now waits for the client to close the connection.
+    let closed = common::soon(beginning.read(&mut [0; 1])).await;
+    assert!(matches!(closed, Ok(0) | Err(_)), "{closed:?}");
+    drop(beginning);
+    running.ended().await.unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
         "{:?}",
         began.elapsed()
     );

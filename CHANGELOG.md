@@ -13,6 +13,11 @@ Versions follow [Semantic Versioning](https://semver.org). Any prerelease may br
   the limit could reach the application, depending on the limit and on what the connection carried
   before. It gets a 431 now, as over the other protocols. The head is measured once it is parsed,
   so whitespace around field values, for instance, does not count.
+- **An HTTP/2 connection can begin in pieces again with hyper-util 0.1.22**
+  ([#76](https://github.com/viell-dev/slop-warded-server/issues/76)), which a new project or
+  `cargo update` brings. Where the network divided the first 24 bytes of a connection, the client
+  could get an HTTP/1.1 400, and a connection that was still beginning when the server was asked to
+  stop could hold it up and still make requests.
 
 ## 0.1.0-beta.2 - 2026-12-11
 

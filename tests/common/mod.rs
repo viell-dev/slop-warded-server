@@ -500,6 +500,9 @@ pub async fn cleartext(address: SocketAddr, request: &str) -> String {
     response
 }
 
+/// How a client begins an HTTP/2 connection, before its SETTINGS frame.
+pub const HTTP2_PREFACE: &[u8; 24] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
 /// HPACK for `GET /` over `https`, from its static table, without `:authority` or `Host`.
 pub const HOSTLESS_GET: [u8; 3] = [0x82, 0x87, 0x84];
 
@@ -542,7 +545,7 @@ pub async fn raw_http2_exchange(
     const ACK: u8 = 1;
     soon(async {
         let mut stream = TcpStream::connect(address).await.unwrap();
-        let mut start = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        let mut start = HTTP2_PREFACE.to_vec();
         start.extend(http2_frame(SETTINGS, 0, 0, &[]));
         // The head and the end of stream 1.
         start.extend(http2_frame(HEADERS, END_STREAM | 0x4, 1, block));
