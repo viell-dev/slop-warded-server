@@ -648,7 +648,8 @@ async fn an_http3_connection_outlives_requests_that_are_answered_without_the_app
     let oversized = headers_frame("GET", "/", &[0xfa; 2_000]);
     // A field name in upper case.
     let malformed = headers_frame("GET", "/", &[0x21, b'X', 1, b'x']);
-    for _ in 0..1_001 {
+    // Far above 1 000, where the server once gave up, as some may still be on their way at the end.
+    for _ in 0..2_000 {
         let response = raw(&client.quic, &oversized).await.unwrap();
         let expected = StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE;
         assert!(has_status(&response, expected), "{response:02x?}");
