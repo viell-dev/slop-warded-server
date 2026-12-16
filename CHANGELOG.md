@@ -2,7 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Any prerelease may break compatibility.
 
-## Unreleased
+## 0.1.0-beta.3 - 2026-12-17
+
+Closes two ways in which a request head got past the server's checks, and lets an HTTP/2 connection
+begin in pieces with the newest hyper-util. Updating from 0.1.0-beta.2 needs no code changes.
 
 - **HTTP/3 refuses malformed pseudo-header fields**, which are repeated or come after other fields,
   as HTTP/2 does. This comes with h3 0.0.9. Before, the last of several `:path` fields, for
